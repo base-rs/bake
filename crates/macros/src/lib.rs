@@ -328,7 +328,11 @@ fn expand(
     let task = quote! {
             #runtime::Task::new(#resolved_name, #documentation, vec![#(#parameters),*], |#invocation_context, #invocation_arguments| {
                 #(#bindings)*
-                let output = #function_name(#(#call_arguments),*).map_err(|error| #runtime::Error::new(error.to_string()))?;
+                let output = #function_name(#(#call_arguments),*).map_err(|error| {
+                    #[allow(unused_imports)]
+                    use #runtime::__private::{BakeKind as _, MessageKind as _, StdKind as _};
+                    (&&&#runtime::__private::Kind::of(&error)).bake_error_kind().convert(error)
+                })?;
                 #runtime::value(output)
             })
     };

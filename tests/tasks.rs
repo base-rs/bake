@@ -87,6 +87,52 @@ fn failing_optional_hook() -> Result<()> {
     Err(Error::new("hook failure"))
 }
 
+#[derive(Debug)]
+struct MissingTool {
+    build: std::io::Error,
+}
+
+impl std::fmt::Display for MissingTool {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("valgrind not found")
+    }
+}
+
+impl std::error::Error for MissingTool {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.build)
+    }
+}
+
+#[bake::task]
+fn typed_failure() -> std::result::Result<(), MissingTool> {
+    Err(MissingTool {
+        build: std::io::Error::other("tec build failed"),
+    })
+}
+
+#[bake::task]
+fn message_failure() -> std::result::Result<(), String> {
+    Err("plain message".to_owned())
+}
+
+/// Not `Send`, so it is reported by its message.
+#[derive(Debug)]
+struct LocalFailure(std::rc::Rc<str>);
+
+impl std::fmt::Display for LocalFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for LocalFailure {}
+
+#[bake::task]
+fn local_failure() -> std::result::Result<(), LocalFailure> {
+    Err(LocalFailure("local message".into()))
+}
+
 static CALLS: AtomicUsize = AtomicUsize::new(0);
 #[bake::task]
 fn effect() -> Result<()> {
@@ -124,6 +170,9 @@ fn registry() -> Registry {
         recurse_task(),
         required_task(),
         fail_task(),
+        typed_failure_task(),
+        message_failure_task(),
+        local_failure_task(),
         effect_task(),
         type_task(),
         values_task(),
@@ -280,6 +329,36 @@ fn argument_errors_are_actionable() {
             "{arguments:?}"
         );
     }
+}
+
+#[test]
+fn task_errors_keep_their_sources() {
+    let error = run(&["typed_failure"]).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "typed_failure: valgrind not found: tec build failed"
+    );
+    let source = std::error::Error::source(&error).unwrap();
+    assert!(source.downcast_ref::<MissingTool>().is_some());
+    assert_eq!(source.source().unwrap().to_string(), "tec build failed");
+
+    let error = run(&["fail"]).unwrap_err();
+    assert_eq!(error.to_string(), "fail: intentional failure");
+    assert!(
+        std::error::Error::source(&error)
+            .unwrap()
+            .downcast_ref::<Error>()
+            .is_some()
+    );
+
+    assert_eq!(
+        run(&["message_failure"]).unwrap_err().to_string(),
+        "message_failure: plain message"
+    );
+    assert_eq!(
+        run(&["local_failure"]).unwrap_err().to_string(),
+        "local_failure: local message"
+    );
 }
 
 #[test]

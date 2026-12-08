@@ -1,5 +1,9 @@
 # Releases
 
+## Unreleased
+
+- Keep the sources of task errors. A task error that implements `std::error::Error + Send + Sync` is no longer flattened to its message: a failed task reports each cause (`task: error: cause`), and `source()` returns the task's error. `bake::Error` keeps the error it wraps in its `From` conversions and gains `Error::with_source`. Errors that only implement `Display` are reported by their message, as before.
+
 ## v0.20.2
 
 - Show parameter types without module paths in task help and argument errors, such as `String` instead of `alloc::string::String`.
