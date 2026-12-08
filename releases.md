@@ -1,5 +1,9 @@
 # Releases
 
+## Unreleased
+
+- Move the `cargo-bake` launcher to the separate [`cargo-bake`](https://github.com/base-rs/cargo-bake) package, versioned independently of the library, and stop providing the executable from `bake`. Install it with `cargo install cargo-bake --locked`, after `cargo uninstall bake` if you installed the launcher from `bake` 0.20; task packages keep depending on the `bake` library as before.
+
 ## v0.20.2
 
 - Show parameter types without module paths in task help and argument errors, such as `String` instead of `alloc::string::String`.

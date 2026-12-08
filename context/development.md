@@ -4,7 +4,7 @@ This guide summarizes the implementation and task composition in the Bake reposi
 
 ## Purpose
 
-Bake is a Cargo-compatible task runner inspired by Samuel Williams's Ruby Bake. The project-local task binary contains ordinary typed Rust functions. The launcher discovers and runs that binary through Cargo. `#[bake::task]` registers functions for `Registry::discover()`. Library crates named `bake_*` supply default task prefixes, extended by nested Rust modules. Project binaries keep module-based naming. Task library dependencies must be referenced by the executable to make the linker include them.
+Bake is a Cargo-compatible task runner inspired by Samuel Williams's Ruby Bake. The project-local task binary contains ordinary typed Rust functions. The separate [`cargo-bake`](https://github.com/base-rs/cargo-bake) launcher discovers and runs that binary through Cargo. `#[bake::task]` registers functions for `Registry::discover()`. Library crates named `bake_*` supply default task prefixes, extended by nested Rust modules. Project binaries keep module-based naming. Task library dependencies must be referenced by the executable to make the linker include them.
 
 ## Source map
 
@@ -17,7 +17,6 @@ Bake is a Cargo-compatible task runner inspired by Samuel Williams's Ruby Bake. 
 - src/output.rs: replaceable default output, raw/JSON/NDJSON formatting, and null sink.
 - src/context.rs: shared state, project root, previous result, nested calls.
 - crates/macros/: task attribute and generated adapters; re-exported by bake.
-- src/bin/cargo-bake/: Cargo discovery and process launcher, shipped in the `bake` package with a separate binary target.
 - [bake-releases](https://github.com/base-rs/bake-releases): release-document parsing and reusable notes/update tasks.
 - [bake-cargo](https://github.com/base-rs/bake-cargo): Cargo workspace, version, GitHub release, and publishing tasks.
 - [bake-license](https://github.com/base-rs/bake-license): license documents and Rust source copyright maintenance.
@@ -30,7 +29,7 @@ The task binary links reusable task libraries through dependencies declared in `
 
 - Task registration uses linkme's linker inventory. It is static, not a dynamic plugin ABI. Dependencies that contribute tasks must be referenced in the task binary, e.g. `use bake_releases as _;`.
 - The macro resolves names through Rust constant evaluation. Generated descriptors have their final names before discovery; the registry validates and collects them.
-- The launcher reads Cargo metadata format 1; it does not link Cargo internals.
+- The `cargo-bake` launcher lives in its own repository and is versioned independently. It does not link this library: it runs the task binary through Cargo, with the project root as the working directory and in `BAKE_PROJECT_ROOT`, which `Registry` reads for `Context::root()`. Keep that variable compatible.
 - Package-level configuration takes precedence over workspace-level configuration.
 - The core is synchronous. An async runtime can be owned by an individual task.
 - A chain shares one Context. Nested calls use full registered names and update previous() on success. Calls are limited to 64 nested invocations.
@@ -43,10 +42,10 @@ The task binary links reusable task libraries through dependencies declared in `
 
 ## Useful commands
 
-Install the launcher from this checkout before running the Bake commands below:
+Install the launcher before running the Bake commands below:
 
 ```sh
-cargo install --path . --locked
+cargo install cargo-bake --locked
 ```
 
 ```sh
@@ -63,7 +62,7 @@ cargo bake --locked releases:notes Unreleased
 
 The private task binary links `bake-test`, which registers `test` and `test:external`. Selected downstream Bake projects are listed in the root `Cargo.toml` under `[workspace.metadata.bake.test.external]`. The external task checks those projects against the local workspace crates and keeps their checkouts under the ignored `external/` directory. The External Tests workflow runs the same task on pushes and pull requests.
 
-The Test workflow runs `cargo bake --locked test` on macOS and the coverage task on Ubuntu. Windows runs `cargo test --workspace --locked` directly because the task runner is part of this workspace and Windows cannot replace its executable while it is running. The Ubuntu job also runs formatting and Clippy. Coverage runs workspace and documentation tests, invokes the optional `test:before` hook, and requires 100% line coverage. The External Tests workflow is separate because this workspace lists selected downstream projects in `[workspace.metadata.bake.test.external]`.
+The Test workflow runs `cargo bake --locked test` on macOS and the coverage task on Ubuntu. Windows skips `cargo bake --locked test` because the task binary is part of this workspace and Windows cannot replace its executable while it is running; the Windows coverage job runs the tests. The Ubuntu job also runs formatting and Clippy. Coverage runs workspace and documentation tests, invokes the optional `test:before` hook, and requires 100% line coverage. The External Tests workflow is separate because this workspace lists selected downstream projects in `[workspace.metadata.bake.test.external]`.
 
 Follow the current session's instructions about adding or running tests. Use --offline with a populated Cargo cache when network access is unavailable.
 

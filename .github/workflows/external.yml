@@ -17,7 +17,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          # Start new caches: older ones hold `cargo-bake` installed from `bake`, which blocks installing it from `cargo-bake`.
+          cache-shared-key: external-cargo-bake-v1
       - name: Install Bake launcher
-        run: cargo install --path . --locked
+        run: cargo install cargo-bake --locked
       - name: Run downstream compatibility tests
         run: cargo bake --locked test:external

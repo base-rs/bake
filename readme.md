@@ -6,10 +6,10 @@ This is an initial implementation inspired by [Ruby Bake](https://github.com/ioq
 
 ## Try this repository
 
-Install the `cargo-bake` launcher from this checkout, then run the project tasks:
+Install the [`cargo-bake`](https://github.com/base-rs/cargo-bake) launcher, then run the project tasks:
 
 ```sh
-cargo install --path . --locked
+cargo install cargo-bake --locked
 cargo bake --list
 cargo bake greet Samuel --excited true --labels Rust
 cargo bake greet --help
@@ -21,27 +21,19 @@ cargo bake license:update
 
 The task crate is [bake/](bake/src/main.rs). Cargo compiles it on demand and caches the build. `--offline` and `--locked` are available before the task name.
 
-The `bake` package provides both the task library and the `cargo-bake` executable, available as `cargo bake`. To install the launcher:
-
-```sh
-cargo install bake --locked
-```
-
-When migrating from `socketry-cargo-bake`, run `cargo uninstall socketry-cargo-bake` before installing the launcher from `bake`; both packages provide the same executable.
+The `bake` package provides the task library. The separate `cargo-bake` package provides the `cargo-bake` executable, available as `cargo bake`, and is versioned independently. If you installed the launcher from `bake` 0.20 or from `socketry-cargo-bake`, uninstall that package first with `cargo uninstall bake` or `cargo uninstall socketry-cargo-bake`; Cargo refuses to install a binary that another installed package provides.
 
 The earlier `socketry-bake` package remains available for existing projects; use `bake` for new projects.
 
 ## Add tasks to a project
 
-Create the private task package and let Cargo select the Bake dependency:
+Create the private task package:
 
 ```sh
 cargo bake --regenerate
-cargo add --manifest-path bake/Cargo.toml bake
-cargo bake --regenerate
 ```
 
-The launcher creates an unpublished `bake/` binary and adds it to your workspace. The manifest records the dependency requirement; `Cargo.lock` records the selected version.
+The launcher creates an unpublished `bake/` binary that depends on the `bake` library, and adds it to your workspace; `Cargo.lock` records the selected version. Add task libraries with `cargo add --manifest-path bake/Cargo.toml NAME`, then run `cargo bake --regenerate` again to link them.
 
 In `bake/src/main.rs`:
 
@@ -166,24 +158,21 @@ See the [task library guide](context/task-libraries.md) for more details on stru
 
 ## Discovery and configuration
 
-The launcher uses `cargo metadata --format-version 1 --no-deps`. From a workspace member it defaults to the workspace's `bake/Cargo.toml`. Override the path with:
+The `cargo-bake` launcher finds the task package through Cargo metadata. From a workspace member it defaults to the workspace's `bake/Cargo.toml`. Override the path with:
 
 ```toml
 [workspace.metadata.bake]
 manifest = "development/Cargo.toml"
 ```
 
-`[package.metadata.bake]` takes precedence for the selected package; its path and execution root are relative to that package. Workspace configuration is relative to the workspace root. `--manifest-path PATH` selects the **project** manifest. Options that take values use a separate following argument.
-
-The task package must have one binary, or select it with `package.default-run`. It can belong to the project workspace, or be a separate workspace excluded from the parent. A separate task workspace has its own dependency resolution and lockfile.
-
-Launcher options (`--manifest-path PATH`, `--offline`, `--locked`, `--release`) go before the task name. Everything from the first task argument onward is forwarded intact. `cargo bake --help` explains the launcher without compiling tasks; `--list` and `TASK --help` compile and query the project's task registry. Child exit codes are preserved. Process arguments are passed directly, without a shell.
+`[package.metadata.bake]` takes precedence for the selected package; its path and execution root are relative to that package. Launcher options such as `--manifest-path PATH`, `--offline`, `--locked`, and `--release` go before the task name, and everything from the first task argument onward is forwarded to the task binary. See the [`cargo-bake` readme](https://github.com/base-rs/cargo-bake) for discovery rules and launcher options.
 
 ## Packages
 
 | Published package | Rust library / executable | Purpose |
 | --- | --- | --- |
-| `bake` | `bake` / `cargo-bake` | Task library, project discovery, and Cargo launcher |
+| `bake` | `bake` | Task library: registry, arguments, context, and output |
+| `cargo-bake` | `cargo-bake` | Cargo launcher for the private task package ([repository](https://github.com/base-rs/cargo-bake)) |
 | `bake-macros` | `bake_macros` | Function attribute, re-exported by `bake` |
 | `bake-releases` | `bake_releases` | Release-document tasks ([repository](https://github.com/base-rs/bake-releases)) |
 | `bake-cargo` | `bake_cargo` | Cargo project and release tasks ([repository](https://github.com/base-rs/bake-cargo)) |

@@ -31,11 +31,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
-      # Unlike the generated template, which pins the published launcher, this repository builds the launcher from the
-      # reviewed checkout: the task package links this checkout's `bake` library, which an older published launcher
-      # may not support, and the launcher being released must itself be the one checked.
+      # The `bake` package no longer provides the launcher executable; install it from the `cargo-bake` package.
       - name: Install Bake launcher
-        run: cargo install --path . --locked
+        run: cargo install cargo-bake --version 0.3.0 --locked
       - name: Detect an explicit release request
         id: detect
         env:
@@ -69,11 +67,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      # Unlike the generated template, which pins the published launcher, this repository builds the launcher from the
-      # reviewed checkout: the task package links this checkout's `bake` library, which an older published launcher
-      # may not support, and the launcher being released must itself be the one checked.
+      # The `bake` package no longer provides the launcher executable; install it from the `cargo-bake` package.
       - name: Install Bake launcher
-        run: cargo install --path . --locked
+        run: cargo install cargo-bake --version 0.3.0 --locked
       - name: Find workspace packages that need publishing
         id: packages
         env:

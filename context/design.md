@@ -2,7 +2,7 @@
 
 ## Cargo owns compilation
 
-The `bake` package ships both the task library and the `cargo-bake` binary. The launcher is a separate binary target with private implementation modules; task libraries continue to depend on the `bake` library.
+The `bake` package is the task library. The `cargo-bake` launcher is a separate package, in its own repository and versioned independently: it does not link the library, so one installed launcher runs task binaries built against any compatible `bake` release. Task libraries depend on the `bake` library.
 
 The cargo-bake executable asks Cargo for workspace metadata, identifies an unpublished task binary, and runs it. The task binary depends on the core and any reusable task libraries through normal Cargo dependencies. Cargo handles builds, dependency resolution, and compiled artifact reuse.
 

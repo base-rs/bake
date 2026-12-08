@@ -27,7 +27,7 @@ project/
 Install the launcher once and bootstrap the task crate with:
 
 ```sh
-cargo install bake --locked
+cargo install cargo-bake --locked
 cargo bake --regenerate
 ```
 
