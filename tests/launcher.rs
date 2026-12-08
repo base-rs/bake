@@ -442,7 +442,11 @@ fn regenerate_bootstraps_the_task_crate_and_refreshes_dependency_links() {
         bake_path,
     );
     write(directory.path(), "bake/Cargo.toml", &task_manifest_contents);
-    write(directory.path(), "bake/src/main.rs", "fn main() {}\n");
+    write(
+        directory.path(),
+        "bake/src/main.rs",
+        "fn main() -> bake::Result<()> {\n    bake::Registry::discover()?.run()\n}\n",
+    );
     let task_source = directory.path().join("bake/src/bin/tasks.rs");
     write(
         directory.path(),
