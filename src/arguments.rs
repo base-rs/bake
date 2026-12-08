@@ -92,17 +92,30 @@ impl Arguments {
                         "named arguments use separate `--name value` tokens",
                     ));
                 }
-                let name = name.replace('-', "_");
                 let parameter = parameters
                     .iter()
-                    .find(|parameter| parameter.name == name)
-                    .ok_or_else(|| Error::new(format!("unknown argument {name:?}")))?;
+                    .find(|parameter| parameter.name == name.replace('-', "_"))
+                    .ok_or_else(|| Error::new(format!("unknown argument {token}")))?;
                 consumed += 1;
                 let value = tokens
                     .get(consumed)
-                    .filter(|value| value.as_str() != "::" && value.as_str() != "--")
-                    .ok_or_else(|| Error::new(format!("argument {name:?} requires a value")))?;
-                consumed += 1;
+                    .filter(|value| value.as_str() != "::" && value.as_str() != "--");
+                let value = match value {
+                    // A flag takes the next token only when it is a boolean.
+                    Some(value)
+                        if !parameter.flag || matches!(value.as_str(), "true" | "false") =>
+                    {
+                        consumed += 1;
+                        value.as_str()
+                    }
+                    _ if parameter.flag => "true",
+                    _ => {
+                        return Err(Error::new(format!(
+                            "argument --{} requires a value",
+                            parameter.name.replace('_', "-")
+                        )));
+                    }
+                };
                 arguments.insert(parameter, value)?;
             } else if let Some(parameter) = parameters.iter().find(|parameter| {
                 parameter.positional

@@ -11,7 +11,7 @@ Install the `cargo-bake` launcher from this checkout, then run the project tasks
 ```sh
 cargo install --path . --locked
 cargo bake --list
-cargo bake greet Samuel --excited true --labels Rust
+cargo bake greet Samuel --excited --labels Rust
 cargo bake greet --help
 cargo bake add 20 22 :: result
 cargo bake releases:notes Unreleased
@@ -72,13 +72,13 @@ fn main() -> Result<()> {
 | `output: Option<PathBuf>` | Optional named argument, defaults to `None` |
 | `labels: Vec<String>` | Repeatable named argument, defaults to an empty vector |
 | `#[bake(positional)] paths: Vec<PathBuf>` | Variadic positional arguments, consumed through `::` or the end of the command |
-| `#[bake(default = false)] verbose: bool` | `--verbose true` or `--verbose false` |
+| `#[bake(default = false)] verbose: bool` | `--verbose`, `--verbose true` or `--verbose false` |
 | `context: &mut Context` | Injected execution context, omitted from command-line arguments |
 | `#[bake(input)] input: Value` | Injected result from the preceding task in a chain |
 
 Values implement `FromStr`, with a displayable error. Custom argument types can implement that trait. Defaults other than string literals must produce the parameter's type. Defaults are evaluated when invoking the task. Parameter help comes from `#[bake(help = "...")]`; task help comes from Rust documentation comments. An explicitly marked `#[bake(context)]` parameter may have another name.
 
-Named arguments use two tokens: `--name value`. This also applies to boolean and repeatable arguments. Equals signs are not a named-argument separator; flag names accept hyphens in place of underscores. Use `--` before positional values that look like options. `::` is reserved as a task separator. UTF-8 task arguments are required.
+Named arguments use two tokens: `--name value`. This also applies to repeatable arguments. A named `bool` is a flag: `--verbose` alone means `true`, and it takes the next token as its value only when that token is `true` or `false`. Equals signs are not a named-argument separator; flag names accept hyphens in place of underscores. Use `--` before positional values that look like options. `::` is reserved as a task separator. UTF-8 task arguments are required.
 
 By default, `Vec<T>` parameters are repeatable named options. Add `#[bake(positional)]` to make a `Vec<T>` consume bare positional values instead. It must be the last positional parameter in its task. Since it cannot infer where a following task starts, use `::` before another task:
 

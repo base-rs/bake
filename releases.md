@@ -1,5 +1,9 @@
 # Releases
 
+## Unreleased
+
+- Let a named `bool` argument be a flag: `--verbose` alone means `true`. `--verbose true` and `--verbose false` still work, since a flag takes the next token only when it is `true` or `false`. Task help shows such arguments as `--verbose [true|false]`, and argument errors name the flag as typed, such as `argument --repeat requires a value` and `unknown argument --unknown-flag`.
+
 ## v0.20.2
 
 - Show parameter types without module paths in task help and argument errors, such as `String` instead of `alloc::string::String`.
