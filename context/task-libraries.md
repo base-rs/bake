@@ -153,6 +153,15 @@ Names are resolved during compilation from the defining `module_path!()`, the at
 
 Use ordinary Rust calls to compose implementation operations. Use `context.call(...)` where composition is intentionally through registered tasks, including project-defined hooks. Use `call_if_registered` for optional hooks and document when they run and which arguments they receive. Libraries can cache project-scoped discovery in `Context` when several tasks need it; the underlying API should also accept the discovered state directly.
 
+## Name parameters and option groups for what they hold
+
+Parameter and field names become command-line options, and option group names appear in every task that flattens them, so choose them as carefully as any public interface. Follow the Base naming conventions: full words rather than abbreviations.
+
+- Name an option group after what its options describe, such as `Target`, `Profile`, or `Measurement`. Avoid abbreviated or mechanical suffixes such as `Args`, `Opts`, or `Params`; when no better noun fits, spell it out, as in `CallgrindOptions`.
+- Name a parameter for the value it holds, such as `target: Target` or `options: CallgrindOptions`. Avoid reusing the task function's name, as in `fn callgrind(callgrind: Callgrind)`: it hides the function inside its own body and makes the signature harder to read.
+- Write option names in full, in the same words as the tools they mirror, so `--package`, `--features`, and `--all-targets` mean what they mean to Cargo. Avoid abbreviations such as `--pkg` or `--feat`. Underscores become hyphens on the command line, so `all_targets` is `--all-targets`.
+- Name a `bool` option for the behavior it turns on and give it `default = false`, so the flag alone enables it, as in `--verbose` or `--all-features`.
+
 ## Consume task libraries
 
 Add a reusable task library as a dependency of the local task binary, then run `cargo bake --regenerate` so its registration entries are linked:
