@@ -115,11 +115,6 @@ name = "bake-rust-tasks"
 version = "0.0.0"
 dependencies = [
  "bake",
- "bake-agent-context",
- "bake-cargo",
- "bake-license",
- "bake-releases",
- "bake-test",
  "base-project",
  "tempfile",
 ]
