@@ -213,6 +213,14 @@ Prepare a release with `cargo bake cargo:release:patch` (or `minor`, `major`, or
 
 See [releases.md](releases.md) for the full release history.
 
+### v0.23.0
+
+- Reformat task help: the task's documentation comes first, then a usage line, then positional arguments and named options in separate aligned sections, such as `--repeat <usize>    [default: 1]`. Each entry notes only what differs from the usual case for its kind, and empty sections are omitted. Lines longer than 100 columns wrap, keeping the documentation's own line breaks, lists, and code blocks.
+- Align `--list` to the longest task name and show the first paragraph of each task's documentation, wrapped, instead of its first line.
+- Accept `--help` and `-h` anywhere among a task's arguments, including in a chain or after an invalid argument, and `-h` on its own for the task list. A positional `-h` now needs `--` before it, and a named option can no longer be called `help`: the task attribute rejects it, and so does registering a task built by hand. A positional parameter called `help` still works.
+- Suggest the closest task or argument name when one is unknown, such as `did you mean "test:coverage"?`, and otherwise point to `--list` or the task's `--help`.
+- Let a task parameter share its task function's name, which failed to compile with `expected function` (E0618) because the generated adapter's local variable hid the function. The task library guidelines now recommend naming parameters and option groups for what they hold instead.
+
 ### v0.22.0
 
 - Recommend open-ended minimum requirements, such as `bake = ">=0.20"`, for task libraries and task binaries, instead of `bake = "0"`: a requirement that excludes the `bake` a task binary selects makes Cargo link a second `bake`, whose tasks are not discovered.
@@ -224,11 +232,6 @@ See [releases.md](releases.md) for the full release history.
 - Keep the sources of task errors. A task error that implements `std::error::Error + Send + Sync` is no longer flattened to its message: a failed task reports each cause (`task: error: cause`), and `source()` returns the task's error. `bake::Error` keeps the error it wraps in its `From` conversions and gains `Error::with_source`. Errors that only implement `Display` are reported by their message, as before.
 - Let a named `bool` argument be a flag: `--verbose` alone means `true`. `--verbose true` and `--verbose false` still work, since a flag takes the next token only when it is `true` or `false`. Task help shows such arguments as `--verbose [true|false]`, and argument errors name the flag as typed, such as `argument --repeat requires a value` and `unknown argument --unknown-flag`.
 - Move the `cargo-bake` launcher to the separate [`cargo-bake`](https://github.com/base-rs/cargo-bake) package, versioned independently of the library, and stop providing the executable from `bake`. Install it with `cargo install cargo-bake --locked`, after `cargo uninstall bake` if you installed the launcher from `bake` 0.20; task packages keep depending on the `bake` library as before.
-
-### v0.20.2
-
-- Show parameter types without module paths in task help and argument errors, such as `String` instead of `alloc::string::String`.
-- Declare Rust 1.88 as the minimum supported version of `bake` and `bake-macros` in `rust-version`, for the let-chains in `bake-macros`, and check it in CI.
 
 <!-- bake-readme:releases:end -->
 
