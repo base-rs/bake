@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Recommend open-ended minimum requirements, such as `bake = ">=0.20"`, for task libraries and task binaries, instead of `bake = "0"`: a requirement that excludes the `bake` a task binary selects makes Cargo link a second `bake`, whose tasks are not discovered.
+- Add option groups: `#[derive(bake::Options)]` on a struct makes its fields named options, and `#[bake(flatten)] target: Target` adds them to a task, so tasks that share options declare their names, defaults, and help once. Fields take the same options as task parameters, except `positional`, `context`, and `input`, and a group can flatten another. A name used twice in one task is reported when the task is registered.
+- Name the task in errors about its parameters, such as `task "measure": duplicate parameter "package"`, which reported only the parameter.
 
 ## v0.21.0
 

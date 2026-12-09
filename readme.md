@@ -67,6 +67,7 @@ fn main() -> Result<()> {
 | `#[bake(default = false)] verbose: bool` | `--verbose`, `--verbose true` or `--verbose false` |
 | `context: &mut Context` | Injected execution context, omitted from command-line arguments |
 | `#[bake(input)] input: Value` | Injected result from the preceding task in a chain |
+| `#[bake(flatten)] target: Target` | The named options of a `#[derive(bake::Options)]` group |
 
 Values implement `FromStr`, with a displayable error. Custom argument types can implement that trait. Defaults other than string literals must produce the parameter's type. Defaults are evaluated when invoking the task. Parameter help comes from `#[bake(help = "...")]`; task help comes from Rust documentation comments. An explicitly marked `#[bake(context)]` parameter may have another name.
 
@@ -77,6 +78,25 @@ By default, `Vec<T>` parameters are repeatable named options. Add `#[bake(positi
 ```sh
 cargo bake files:normalize path/one.md path/two.md :: output
 ```
+
+When several tasks take the same options, declare them once as an option group and flatten it into each task. Every field becomes one of the task's named options, with the same defaults, help, and types as a task parameter. A scalar field without a default is a required named option, so give `bool` flags a default such as `false`:
+
+```rust,ignore
+#[derive(bake::Options)]
+struct Target {
+    #[bake(default = "app", help = "Package to measure.")]
+    package: String,
+    #[bake(help = "Cases to measure; repeat for more than one.")]
+    cases: Vec<String>,
+}
+
+#[bake::task(name = "measure:callgrind")]
+fn callgrind(#[bake(flatten)] target: Target, #[bake(default = 6)] samples: usize) -> Result<()> {
+    // ...
+}
+```
+
+`cargo bake measure:callgrind --package app --cases parse --samples 3` fills both. The group's options appear in the task's help, and a group can flatten another group. An option name used twice, by two groups or by a group and the task, is reported when the task is registered.
 
 Task functions return `Result<Output, Error>` where `Output` implements `serde::Serialize` and the error implements `Display`. `bake::Result` is a convenience alias. An error that implements `std::error::Error + Send + Sync` keeps its sources: a failed task reports its name, the error, and each cause (`notes: releases.md: No such file or directory (os error 2)`), and `source()` returns the task's error for callers that inspect it. `Error::with_source(message, error)` adds context to an error without losing it. After the final task, Bake invokes its registered `output` task unless that task handled output itself. The default `output` task prints strings as text, structured values as pretty JSON, and `()` silently. A leading `--json` selects JSON, including for strings and null. Tasks should use stderr for diagnostics when callers need machine-readable stdout.
 
