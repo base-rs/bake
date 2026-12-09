@@ -302,6 +302,8 @@ fn rejects_unsupported_option_groups() {
         "struct Group { #[bake(unknown)] value: String }",
         "struct Group { #[bake(default = 1)] values: Vec<usize> }",
         "struct Group { #[bake(flatten, help = \"Nested.\")] nested: Nested }",
+        "#[bake(runtime)] struct Group { value: String }",
+        "#[bake(runtime = 42)] struct Group { value: String }",
     ] {
         assert!(
             expand_options(syn::parse_str(source).unwrap()).is_err(),
@@ -356,4 +358,21 @@ fn option_group_errors_become_compile_errors() {
     ))
     .to_string();
     assert!(!success.contains("compile_error"));
+}
+
+#[test]
+fn option_groups_use_a_renamed_runtime() {
+    let output = expand_options(syn::parse_quote! {
+        #[bake(runtime = ::renamed)]
+        struct Group {
+            value: String,
+            #[bake(flatten)]
+            nested: Nested,
+        }
+    })
+    .unwrap()
+    .to_string();
+    assert!(output.contains("impl :: renamed :: Options for Group"));
+    assert!(output.contains(":: renamed :: Parameter :: new"));
+    assert!(output.contains("< Nested as :: renamed :: Options >"));
 }

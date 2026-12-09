@@ -79,7 +79,7 @@ By default, `Vec<T>` parameters are repeatable named options. Add `#[bake(positi
 cargo bake files:normalize path/one.md path/two.md :: output
 ```
 
-When several tasks take the same options, declare them once as an option group and flatten it into each task. Every field becomes one of the task's named options, with the same defaults, help, and types as a task parameter; a field without a default is a required named option:
+When several tasks take the same options, declare them once as an option group and flatten it into each task. Every field becomes one of the task's named options, with the same defaults, help, and types as a task parameter. A scalar field without a default is a required named option, so give `bool` flags a default such as `false`:
 
 ```rust,ignore
 #[derive(bake::Options)]

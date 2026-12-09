@@ -345,8 +345,8 @@ fn validate_task(task: &Task) -> Result<()> {
         }
         if !parameters.insert(&parameter.name) {
             return Err(Error::new(format!(
-                "duplicate parameter {:?}",
-                parameter.name
+                "task {:?}: duplicate parameter {:?}",
+                task.name, parameter.name
             )));
         }
         if positional_variadic_seen && parameter.positional {

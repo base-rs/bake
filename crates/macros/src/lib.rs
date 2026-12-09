@@ -384,7 +384,7 @@ fn parameter(
         if optional_type.is_some() || repeated_type.is_some() {
             return Err(syn::Error::new_spanned(
                 parameter_type,
-                "#[bake(flatten)] requires a type that derives bake::Options",
+                "#[bake(flatten)] takes the option group type itself, not an Option or Vec of it",
             ));
         }
         return Ok(ParsedParameter {
@@ -399,7 +399,7 @@ fn parameter(
     {
         return Err(syn::Error::new_spanned(
             declared,
-            "option group fields are named options without context, input, or positional",
+            "option group fields cannot be positional, context, or input",
         ));
     }
     if settings.positional && repeated_type.is_none() {
@@ -475,7 +475,7 @@ fn parameter_list(
 
 /// Implement `bake::Options` for a struct whose named fields become named options of every task that flattens it with `#[bake(flatten)]`.
 ///
-/// Fields take the same options as task parameters, except `positional`, `context`, and `input`: a scalar field without a default is a required named option.
+/// Fields take the same options as task parameters, except `positional`, `context`, and `input`: a scalar field without a default is a required named option. Use `#[bake(runtime = ::alias)]` on the struct if the core dependency was renamed from bake.
 #[proc_macro_derive(Options, attributes(bake))]
 pub fn options_group(input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
@@ -494,15 +494,20 @@ fn expand_options(item: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
     if !item.generics.params.is_empty() || item.generics.where_clause.is_some() {
         return Err(syn::Error::new_spanned(&item.generics, SHAPE));
     }
-    if let Some(attribute) = item
+    let mut runtime: Path = syn::parse_quote!(::bake);
+    for attribute in item
         .attrs
         .iter()
-        .find(|attribute| attribute.path().is_ident("bake"))
+        .filter(|attribute| attribute.path().is_ident("bake"))
     {
-        return Err(syn::Error::new_spanned(
-            attribute,
-            "option groups take #[bake] options on their fields",
-        ));
+        attribute.parse_nested_meta(|meta| {
+            if meta.path.is_ident("runtime") {
+                runtime = meta.value()?.parse()?;
+                Ok(())
+            } else {
+                Err(meta.error("expected runtime; other options belong on fields"))
+            }
+        })?;
     }
     let Data::Struct(data) = &item.data else {
         return Err(syn::Error::new_spanned(&item.ident, SHAPE));
@@ -510,7 +515,6 @@ fn expand_options(item: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
     let Fields::Named(fields) = &data.fields else {
         return Err(syn::Error::new_spanned(&item.ident, SHAPE));
     };
-    let runtime: Path = syn::parse_quote!(::bake);
     let arguments = format_ident!("__bake_arguments", span = proc_macro2::Span::mixed_site());
     let mut descriptors = Vec::new();
     let mut values = Vec::new();

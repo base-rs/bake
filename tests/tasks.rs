@@ -189,6 +189,34 @@ fn measure(
     ))
 }
 
+/// A group whose `profile` option clashes with the one `Target` flattens.
+#[derive(bake::Options)]
+struct Profile {
+    #[bake(default = "release")]
+    profile: String,
+}
+
+#[bake::task]
+fn clashing_groups(
+    #[bake(flatten)] target: Target,
+    #[bake(flatten)] profile: Profile,
+) -> Result<String> {
+    Ok(format!(
+        "{} {}",
+        target.environment.profile, profile.profile
+    ))
+}
+
+/// Collect files for a target, then let a following task run.
+#[bake::task]
+fn collect_target(
+    kind: String,
+    #[bake(flatten)] target: Target,
+    #[bake(positional)] files: Vec<String>,
+) -> Result<Value> {
+    bake::value((kind, target.package, target.environment.profile, files))
+}
+
 #[bake::task]
 fn clashing(#[bake(flatten)] target: Target, package: String) -> Result<String> {
     Ok(format!("{} {package}", target.package))
@@ -221,6 +249,7 @@ fn registry() -> Registry {
         type_task(),
         values_task(),
         measure_task(),
+        collect_target_task(),
     ] {
         registry.register(task).unwrap();
     }
@@ -774,7 +803,7 @@ fn option_group_names_must_not_clash_with_task_parameters() {
     assert!(
         error
             .to_string()
-            .contains("duplicate parameter \"package\"")
+            .contains("task \"clashing\": duplicate parameter \"package\"")
     );
     assert_eq!(
         clashing(
@@ -791,5 +820,58 @@ fn option_group_names_must_not_clash_with_task_parameters() {
         )
         .unwrap(),
         "group task"
+    );
+}
+
+#[test]
+fn option_groups_clash_with_each_other_and_combine_with_positional_arguments() {
+    let error = Registry::new()
+        .register(clashing_groups_task())
+        .err()
+        .unwrap();
+    assert!(
+        error
+            .to_string()
+            .contains("task \"clashing_groups\": duplicate parameter \"profile\"")
+    );
+    let target = |profile: &str| Target {
+        package: "app".into(),
+        cases: Vec::new(),
+        output: None,
+        verbose: false,
+        environment: Environment {
+            profile: profile.into(),
+        },
+    };
+    assert_eq!(
+        clashing_groups(
+            target("debug"),
+            Profile {
+                profile: "release".into()
+            }
+        )
+        .unwrap(),
+        "debug release"
+    );
+
+    let parsed: Value = serde_json::from_str(
+        &run(&[
+            "collect_target",
+            "audio",
+            "--profile",
+            "debug",
+            "first.wav",
+            "--package",
+            "player",
+            "second.wav",
+            "::",
+            "previous",
+        ])
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        parsed,
+        serde_json::json!(["audio", "player", "debug", ["first.wav", "second.wav"]])
     );
 }
