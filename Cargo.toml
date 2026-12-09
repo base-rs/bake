@@ -17,7 +17,6 @@ quote = "1.0"
 proc-macro2 = "1.0"
 tempfile = "3.27"
 linkme = "0.3"
-toml_edit = "0.25"
 
 [workspace.metadata.bake]
 manifest = "bake/Cargo.toml"
@@ -56,22 +55,14 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Composable, typed development tasks and Cargo launcher for Rust projects"
+description = "Composable, typed development tasks for Rust projects"
 readme = "readme.md"
 include = ["src/**", "context/**", "Cargo.toml", "readme.md", "license.md", "releases.md"]
 
 [lib]
 name = "bake"
 
-[[bin]]
-name = "cargo-bake"
-path = "src/bin/cargo-bake/main.rs"
-
-[lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage)"] }
-
 [dependencies]
-toml_edit.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 linkme.workspace = true
