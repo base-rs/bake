@@ -27,11 +27,25 @@ pub(crate) enum Extracted {
 }
 
 /// Whether a task's tokens, up to the next task or `--`, ask for its help.
-pub(crate) fn requests_help(tokens: &[String]) -> bool {
-    tokens
+/// The token after an option that takes a value is that option's value.
+pub(crate) fn requests_help(parameters: &[Parameter], tokens: &[String]) -> bool {
+    let mut tokens = tokens
         .iter()
-        .take_while(|token| *token != "::" && *token != "--")
-        .any(|token| is_help(token))
+        .take_while(|token| *token != "::" && *token != "--");
+    while let Some(token) = tokens.next() {
+        if is_help(token) {
+            return true;
+        }
+        let takes_value = token.strip_prefix("--").is_some_and(|name| {
+            parameters
+                .iter()
+                .any(|parameter| !parameter.flag && parameter.name == name.replace('-', "_"))
+        });
+        if takes_value {
+            tokens.next();
+        }
+    }
+    false
 }
 
 fn is_help(token: &str) -> bool {

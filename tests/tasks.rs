@@ -907,7 +907,6 @@ fn help_is_available_anywhere_in_a_tasks_arguments() {
         vec!["greet", "Sam", "--help"],
         vec!["greet", "--excited", "--help"],
         vec!["greet", "Sam", "--repeat", "many", "--help"],
-        vec!["greet", "--repeat", "--help"],
         vec!["greet", "--help", "::", "previous"],
         vec!["--json", "greet", "--help"],
     ] {
@@ -927,6 +926,24 @@ fn help_is_available_anywhere_in_a_tasks_arguments() {
             .contains("invalid usize")
     );
     assert_eq!(run(&["-h"]).unwrap(), run(&["--list"]).unwrap());
+    // A help token that is an option's value does not hide another error.
+    assert!(
+        run(&["greet", "--repeat", "--help"])
+            .unwrap_err()
+            .to_string()
+            .contains("invalid usize value \"--help\"")
+    );
+    assert!(
+        run(&["options", "--labels", "--help", "--bogus"])
+            .unwrap_err()
+            .to_string()
+            .contains("unknown argument --bogus")
+    );
+    assert!(
+        run(&["collect_files", "--recursive", "--help", "--bogus"])
+            .unwrap()
+            .starts_with("Usage: collect_files")
+    );
     assert!(
         registry()
             .help(Some("gret"))

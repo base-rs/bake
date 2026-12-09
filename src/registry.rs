@@ -160,7 +160,9 @@ impl Registry {
             let (arguments, consumed) = match Arguments::extract(name, &task.parameters, rest) {
                 Ok(Extracted::Arguments(arguments, consumed)) => (arguments, consumed),
                 Ok(Extracted::Help) => return Ok(Plan::Help(name.clone())),
-                Err(_) if requests_help(rest) => return Ok(Plan::Help(name.clone())),
+                Err(_) if requests_help(&task.parameters, rest) => {
+                    return Ok(Plan::Help(name.clone()));
+                }
                 Err(error) => return Err(Error::new(format!("{name}: {error}"))),
             };
             invocations.push(Invocation {
@@ -306,6 +308,12 @@ fn validate_task(task: &Task) -> Result<()> {
                 task.name, parameter.name
             )));
         }
+        if !parameter.positional && parameter.name == "help" {
+            return Err(Error::new(format!(
+                "task {:?}: --help shows a task's help, so a named option cannot be called help",
+                task.name
+            )));
+        }
         if !parameters.insert(&parameter.name) {
             return Err(Error::new(format!(
                 "task {:?}: duplicate parameter {:?}",
@@ -416,6 +424,21 @@ mod tests {
                 .register(task("valid", vec![invalid_parameter]))
                 .is_err()
         );
+
+        let reserved = registry
+            .register(task(
+                "reserved",
+                vec![crate::Parameter::new::<String>("help").named()],
+            ))
+            .err()
+            .unwrap();
+        assert!(reserved.to_string().contains("cannot be called help"));
+        registry
+            .register(task(
+                "positional-help",
+                vec![crate::Parameter::new::<String>("help")],
+            ))
+            .unwrap();
 
         let duplicate_parameters = vec![
             crate::Parameter::new::<String>("name"),

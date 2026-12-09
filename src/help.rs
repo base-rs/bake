@@ -177,7 +177,7 @@ fn table(text: &mut String, rows: &[(String, String)]) {
 }
 
 /// Wrap long lines of a task's documentation, keeping its line breaks,
-/// indentation, list items, and fenced code blocks.
+/// indentation, list items, and fenced or indented code blocks.
 fn wrap_description(description: &str) -> String {
     let mut text = String::new();
     let mut fenced = false;
@@ -185,20 +185,29 @@ fn wrap_description(description: &str) -> String {
         let content = line.trim_start();
         let fence = content.starts_with("```");
         fenced ^= fence;
-        if fence || fenced || width(line) <= WIDTH {
+        let code = width(line) - width(content) >= 4;
+        if fence || fenced || code || width(line) <= WIDTH {
             text.push_str(line);
             text.push('\n');
             continue;
         }
         let prefix = &line[..line.len() - content.len()];
-        let marker = if content.starts_with("- ") || content.starts_with("* ") {
-            2
-        } else {
-            0
-        };
-        text.push_str(&wrap(prefix, content, width(prefix) + marker));
+        text.push_str(&wrap(prefix, content, width(prefix) + marker(content)));
     }
     text
+}
+
+/// The width of a list item's marker, such as `- ` or `12. `, so that its
+/// wrapped lines align with its text.
+fn marker(content: &str) -> usize {
+    let digits = content.chars().take_while(char::is_ascii_digit).count();
+    if content.starts_with("- ") || content.starts_with("* ") {
+        2
+    } else if digits > 0 && content[digits..].starts_with(". ") {
+        digits + 2
+    } else {
+        0
+    }
 }
 
 /// Fill words after `first` up to the help width, starting each following
@@ -292,13 +301,16 @@ mod tests {
         let words = "word ".repeat(30);
         let code = format!("    {}", "x".repeat(WIDTH + 1));
         let description = format!(
-            "{words}\n- {words}\n  {words}\n```\n{words}\n```\n{code}\nshort\n{}",
+            "{words}\n- {words}\n  {words}\n12. {words}\n1.5 {words}\n```\n{words}\n```\n{code}\nshort\n{}",
             "y".repeat(WIDTH + 1)
         );
         let text = wrap_description(&description);
         let lines: Vec<_> = text.lines().collect();
         assert!(lines[0].starts_with("word") && width(lines[0]) <= WIDTH);
         assert!(text.contains("\n- word"));
+        assert!(text.contains("\n12. word"));
+        assert!(text.contains("\n    word"));
+        assert!(text.contains("\n1.5 word"));
         assert!(text.contains("\n  word"));
         assert!(text.contains(&format!("\n```\n{words}\n```\n")));
         assert!(text.contains(&code));
