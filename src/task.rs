@@ -56,10 +56,11 @@ impl Task {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn handler(_: &mut Context, _: &Arguments) -> Result<Value> {
+    /// A task adapter that does nothing, for tests that only need metadata.
+    pub(crate) fn handler(_: &mut Context, _: &Arguments) -> Result<Value> {
         Ok(Value::Null)
     }
 

@@ -1,5 +1,12 @@
 # Releases
 
+## Unreleased
+
+- Reformat task help: the task's documentation comes first, then a usage line, then positional arguments and named options in separate aligned sections, such as `--repeat <usize>    [default: 1]`. Each entry notes only what differs from the usual case for its kind, and empty sections are omitted. Lines longer than 100 columns wrap, keeping the documentation's own line breaks, lists, and code blocks.
+- Align `--list` to the longest task name and show the first paragraph of each task's documentation, wrapped, instead of its first line.
+- Accept `--help` and `-h` anywhere among a task's arguments, including in a chain or after an invalid argument, and `-h` on its own for the task list. A positional `-h` now needs `--` before it.
+- Suggest the closest task or argument name when one is unknown, such as `did you mean "test:coverage"?`, and otherwise point to `--list` or the task's `--help`.
+
 ## v0.22.0
 
 - Recommend open-ended minimum requirements, such as `bake = ">=0.20"`, for task libraries and task binaries, instead of `bake = "0"`: a requirement that excludes the `bake` a task binary selects makes Cargo link a second `bake`, whose tasks are not discovered.

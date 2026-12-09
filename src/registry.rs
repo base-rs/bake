@@ -1,6 +1,7 @@
 // Released under the MIT License.
 // Copyright, 2026, by Samuel Williams.
 
+use crate::arguments::{Extracted, requests_help};
 use crate::{Arguments, Context, Error, OutputFormat, Result, Task, output};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -11,6 +12,12 @@ use std::sync::Arc;
 /// Task registry with deterministic listing and collision errors.
 pub struct Registry {
     pub(crate) tasks: BTreeMap<String, Task>,
+}
+
+/// What a command line asks for: tasks to run, or one task's help.
+pub(crate) enum Plan {
+    Run(Vec<Invocation>),
+    Help(String),
 }
 
 pub(crate) struct Invocation {
@@ -140,21 +147,22 @@ impl Registry {
         Context::new(root.into(), Arc::new(self))
     }
 
-    pub(crate) fn plan(&self, tokens: &[String]) -> Result<Vec<Invocation>> {
+    pub(crate) fn plan(&self, tokens: &[String]) -> Result<Plan> {
         let mut invocations = Vec::new();
         let mut position = 0;
         while let Some(name) = tokens.get(position) {
             if name == "::" {
                 return Err(Error::new("expected a task name, found a chain separator"));
             }
-            let task = self.tasks.get(name).ok_or_else(|| {
-                Error::new(format!(
-                    "unknown task {name:?}; use --list to see available tasks"
-                ))
-            })?;
-            let (arguments, consumed) =
-                Arguments::extract(&task.parameters, &tokens[position + 1..])
-                    .map_err(|error| Error::new(format!("{name}: {error}")))?;
+            let task = self.task(name)?;
+            let rest = &tokens[position + 1..];
+            // Help takes precedence over errors in the same task's arguments.
+            let (arguments, consumed) = match Arguments::extract(name, &task.parameters, rest) {
+                Ok(Extracted::Arguments(arguments, consumed)) => (arguments, consumed),
+                Ok(Extracted::Help) => return Ok(Plan::Help(name.clone())),
+                Err(_) if requests_help(rest) => return Ok(Plan::Help(name.clone())),
+                Err(error) => return Err(Error::new(format!("{name}: {error}"))),
+            };
             invocations.push(Invocation {
                 name: name.clone(),
                 arguments,
@@ -167,69 +175,24 @@ impl Registry {
                 }
             }
         }
-        Ok(invocations)
+        Ok(Plan::Run(invocations))
     }
 
     pub fn help(&self, name: Option<&str>) -> Result<String> {
-        if let Some(name) = name {
-            let task = self
-                .tasks
-                .get(name)
-                .ok_or_else(|| Error::new(format!("unknown task {name:?}")))?;
-            let mut text = format!("{}\n\n{}\n\nArguments:\n", task.name, task.description);
-            for parameter in &task.parameters {
-                let kind = if parameter.positional {
-                    "positional"
-                } else {
-                    "named"
-                };
-                let display_name = if parameter.positional {
-                    if parameter.repeated {
-                        format!("{}...", parameter.name)
-                    } else {
-                        parameter.name.clone()
-                    }
-                } else if parameter.flag {
-                    format!("--{} [true|false]", parameter.name.replace('_', "-"))
-                } else {
-                    format!("--{} value", parameter.name.replace('_', "-"))
-                };
-                let requirement = if parameter.required {
-                    "required"
-                } else {
-                    "optional"
-                };
-                let default = parameter
-                    .default
-                    .as_ref()
-                    .map(|value| format!(", default: {value}"))
-                    .unwrap_or_default();
-                let repeated = if parameter.repeated {
-                    ", repeatable"
-                } else {
-                    ""
-                };
-                text.push_str(&format!(
-                    "  {}: {} ({kind}, {requirement}{default}{repeated})\n",
-                    display_name, parameter.type_name
-                ));
-                if !parameter.description.is_empty() {
-                    text.push_str(&format!("    {}\n", parameter.description));
-                }
-            }
-            Ok(text)
-        } else {
-            let mut text = String::from("Tasks:\n");
-            for task in self.tasks.values() {
-                text.push_str(&format!(
-                    "  {:24} {}\n",
-                    task.name,
-                    task.description.lines().next().unwrap_or_default()
-                ));
-            }
-            text.push_str("\nUse TASK --help for arguments. Chain tasks with ::.\n");
-            Ok(text)
+        match name {
+            Some(name) => Ok(crate::help::task(self.task(name)?)),
+            None => Ok(crate::help::list(self.tasks.values())),
         }
+    }
+
+    fn task(&self, name: &str) -> Result<&Task> {
+        self.tasks.get(name).ok_or_else(|| {
+            let names = self.tasks.keys().map(String::as_str);
+            Error::new(match crate::help::suggestion(name, names) {
+                Some(suggestion) => format!("unknown task {name:?}; did you mean {suggestion:?}?"),
+                None => format!("unknown task {name:?}; use --list to see available tasks"),
+            })
+        })
     }
 
     /// Run the process command line and print its final result through `output`.
@@ -275,15 +238,15 @@ impl Registry {
         } else {
             (None, tokens)
         };
-        if tokens.is_empty() || matches!(tokens, [flag] if flag == "--list" || flag == "--help") {
+        if tokens.is_empty()
+            || matches!(tokens, [flag] if flag == "--list" || flag == "--help" || flag == "-h")
+        {
             return self.help(None);
         }
-        if let [name, flag] = tokens
-            && flag == "--help"
-        {
-            return self.help(Some(name));
-        }
-        let invocations = self.plan(tokens)?;
+        let invocations = match self.plan(tokens)? {
+            Plan::Run(invocations) => invocations,
+            Plan::Help(name) => return self.help(Some(&name)),
+        };
         let final_task_handles_output = invocations
             .last()
             .and_then(|invocation| self.tasks.get(&invocation.name))
@@ -548,10 +511,12 @@ mod tests {
         registry.register(inspection_task()).unwrap();
 
         let help = registry.help(Some("inspect")).unwrap();
-        assert!(help.contains("name: String (positional, required)"));
-        assert!(help.contains("--excited [true|false]: bool (named, optional, default: false)"));
-        assert!(help.contains("--label value: String (named, optional, repeatable)"));
-        assert!(help.contains("Repeat this option."));
+        assert!(help.contains("\n  <name: String>  A person's name.\n"));
+        assert!(help.contains("\n  --excited [<bool>]   Add emphasis. [default: false]\n"));
+        assert!(
+            help.contains("\n  --label <String>...  Repeat this option.\n"),
+            "{help}"
+        );
 
         assert_eq!(
             registry
