@@ -33,7 +33,7 @@ Create the private task package:
 cargo bake --regenerate
 ```
 
-The launcher creates an unpublished `bake/` binary that depends on the `bake` library, and adds it to your workspace; `Cargo.lock` records the selected version. Add task libraries with `cargo add --manifest-path bake/Cargo.toml NAME`, then run `cargo bake --regenerate` again to link them.
+The launcher creates an unpublished `bake/` binary that depends on the `bake` library, and adds it to your workspace; `Cargo.lock` records the selected version. Add task libraries with `cargo add --manifest-path bake/Cargo.toml NAME`, prefix the requirement it writes with `>=` so that the task package and its task libraries keep resolving to one `bake`, then run `cargo bake --regenerate` again to link them.
 
 In `bake/src/main.rs`:
 

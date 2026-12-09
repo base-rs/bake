@@ -139,7 +139,7 @@ Use an explicit `name` when a command intentionally differs from the default or 
 
 The attribute generates argument conversion, a descriptor, and registration. The library depends on `bake` to use these facilities. No additional registration framework or common task-library trait is needed.
 
-Reusable task libraries should declare `bake = "0"` so Cargo can resolve their registry dependency to the Bake 0.x version selected by the consuming task binary. Project-local task binaries can select a specific minor release, such as `bake = "0.19"`.
+Require `bake` with an open-ended minimum, such as `bake = ">=0.20"`, without an upper bound, in reusable task libraries and project task binaries alike. Tasks register with the `bake` they link, so a task binary and every task library it links must resolve to one `bake`: a requirement that excludes the release the others select makes Cargo link a second `bake`, and the tasks registered with it are not discovered. Raise the minimum only when the library needs something newer.
 
 Names are resolved during compilation from the defining `module_path!()`, the attribute, and Cargo's binary-target metadata. The generated `notes_task()` descriptor already contains `releases:notes`; registering it manually produces the same name as `Registry::discover()`. Discovery collects descriptors, validates their metadata, and detects collisions across linked crates.
 
@@ -163,6 +163,8 @@ cargo add --manifest-path bake/Cargo.toml socketry-executor --rename socketry_ex
 cargo add --manifest-path bake/Cargo.toml bake-agent-context
 cargo bake --regenerate
 ```
+
+`cargo add` writes a requirement such as `"0.4.6"`, which Cargo reads as 0.4.x only; prefix it with `>=` in `bake/Cargo.toml` so that the task binary and the libraries it links keep resolving to one copy of each task library and of `bake`.
 
 The first `cargo bake --regenerate` creates the private `bake/` workspace member and its minimal binary if they do not exist. Each run regenerates a small source file that links unconditional, non-optional, platform-independent direct dependencies in `bake/Cargo.toml` (apart from `bake` itself), and adds a module declaration to the selected binary if needed. It preserves the rest of the task source. Put reusable task libraries in `[dependencies]`; ordinary dependencies used by task code are also linked.
 
