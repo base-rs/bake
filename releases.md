@@ -6,7 +6,7 @@
 - Align `--list` to the longest task name and show the first paragraph of each task's documentation, wrapped, instead of its first line.
 - Accept `--help` and `-h` anywhere among a task's arguments, including in a chain or after an invalid argument, and `-h` on its own for the task list. A positional `-h` now needs `--` before it, and a named option can no longer be called `help`: the task attribute rejects it, and so does registering a task built by hand. A positional parameter called `help` still works.
 - Suggest the closest task or argument name when one is unknown, such as `did you mean "test:coverage"?`, and otherwise point to `--list` or the task's `--help`.
-- Let a task parameter share its task function's name, such as `fn full(#[bake(flatten)] full: FullArgs)`, which failed to compile because the generated adapter's local hid the function.
+- Let a task parameter share its task function's name, which failed to compile with `expected function` (E0618) because the generated adapter's local variable hid the function. The task library guidelines now recommend naming parameters and option groups for what they hold instead.
 
 ## v0.22.0
 
