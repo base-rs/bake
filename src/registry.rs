@@ -506,7 +506,29 @@ mod tests {
 
     #[test]
     fn run_prints_help_when_no_task_is_given() {
-        assert!(Registry::new().run().is_ok());
+        assert!(
+            Registry::new()
+                .run_with_process_environment(["bake".into()], None, std::env::current_dir)
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn run_reads_the_process_arguments() {
+        // The test harness's own arguments, such as `--quiet` or a filter,
+        // reach `run`, so compare it with the same process environment rather
+        // than assuming there are no arguments.
+        assert_eq!(
+            format!("{:?}", Registry::new().run()),
+            format!(
+                "{:?}",
+                Registry::new().run_with_process_environment(
+                    std::env::args_os(),
+                    std::env::var_os("BAKE_PROJECT_ROOT"),
+                    std::env::current_dir,
+                )
+            )
+        );
     }
 
     #[test]
