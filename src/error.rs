@@ -3,37 +3,128 @@
 
 use std::fmt;
 
+type Source = Box<dyn std::error::Error + Send + Sync + 'static>;
+
 /// An actionable task, argument, registration, or process error.
-#[derive(Debug)]
+///
+/// An error can keep the error that caused it. `Display` writes the message
+/// followed by each cause (`message: cause: cause`), and `source()` returns
+/// the cause for callers that inspect it.
 pub struct Error {
-    message: String,
+    repr: Repr,
+}
+
+enum Repr {
+    Message {
+        message: String,
+        source: Option<Source>,
+    },
+    /// Another error, shown and inspected as itself.
+    Error(Source),
 }
 
 impl Error {
     pub fn new(message: impl Into<String>) -> Self {
         Self {
-            message: message.into(),
+            repr: Repr::Message {
+                message: message.into(),
+                source: None,
+            },
         }
+    }
+
+    /// An error with `message` that was caused by `source`.
+    pub fn with_source(message: impl Into<String>, source: impl Into<Source>) -> Self {
+        Self {
+            repr: Repr::Message {
+                message: message.into(),
+                source: Some(source.into()),
+            },
+        }
+    }
+
+    /// Wrap another error, keeping its message and its sources.
+    pub fn from_error(error: impl std::error::Error + Send + Sync + 'static) -> Self {
+        let error: Source = Box::new(error);
+        match error.downcast::<Self>() {
+            Ok(error) => *error,
+            Err(error) => Self {
+                repr: Repr::Error(error),
+            },
+        }
+    }
+
+    /// This error as a source of another: a wrapped error itself, so callers
+    /// can downcast to it, and any other error boxed.
+    pub(crate) fn into_source(self) -> Source {
+        match self.repr {
+            Repr::Error(error) => error,
+            repr @ Repr::Message { .. } => Box::new(Self { repr }),
+        }
+    }
+
+    /// This error's own message, without its sources.
+    fn message(&self) -> String {
+        match &self.repr {
+            Repr::Message { message, .. } => message.clone(),
+            Repr::Error(error) => error.to_string(),
+        }
+    }
+
+    fn render(&self) -> String {
+        let mut text = self.message();
+        let mut cause = std::error::Error::source(self);
+        while let Some(error) = cause {
+            let message = match error.downcast_ref::<Self>() {
+                Some(error) => error.message(),
+                None => error.to_string(),
+            };
+            // Many errors already include their source in their message.
+            if !message.is_empty() && !text.ends_with(&message) {
+                text.push_str(": ");
+                text.push_str(&message);
+            }
+            cause = error.source();
+        }
+        text
     }
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.message)
+        formatter.write_str(&self.render())
     }
 }
 
-impl std::error::Error for Error {}
+impl fmt::Debug for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Error")
+            .field("message", &self.render())
+            .finish()
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match &self.repr {
+            Repr::Message { source, .. } => source
+                .as_deref()
+                .map(|source| source as &(dyn std::error::Error + 'static)),
+            Repr::Error(error) => error.source(),
+        }
+    }
+}
 
 impl From<std::io::Error> for Error {
     fn from(error: std::io::Error) -> Self {
-        Self::new(error.to_string())
+        Self::from_error(error)
     }
 }
 
 impl From<serde_json::Error> for Error {
     fn from(error: serde_json::Error) -> Self {
-        Self::new(error.to_string())
+        Self::from_error(error)
     }
 }
 
@@ -43,6 +134,33 @@ pub type Result<Output = ()> = std::result::Result<Output, Error>;
 mod tests {
     use super::*;
 
+    #[derive(Debug)]
+    struct Failure {
+        message: &'static str,
+        source: Option<Box<Failure>>,
+    }
+
+    impl fmt::Display for Failure {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str(self.message)
+        }
+    }
+
+    impl std::error::Error for Failure {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.source
+                .as_deref()
+                .map(|source| source as &(dyn std::error::Error + 'static))
+        }
+    }
+
+    fn failure(message: &'static str, source: Option<Failure>) -> Failure {
+        Failure {
+            message,
+            source: source.map(Box::new),
+        }
+    }
+
     #[test]
     fn converts_io_and_json_errors() {
         let io_error = Error::from(std::io::Error::other("file unavailable"));
@@ -51,5 +169,44 @@ mod tests {
         let json_error = serde_json::from_str::<serde_json::Value>("{").unwrap_err();
         let error = Error::from(json_error);
         assert!(error.to_string().contains("EOF while parsing"));
+    }
+
+    #[test]
+    fn wrapped_errors_keep_their_sources() {
+        let error = Error::from_error(failure(
+            "tool missing",
+            Some(failure("build failed", Some(failure("no network", None)))),
+        ));
+
+        assert_eq!(error.to_string(), "tool missing: build failed: no network");
+        let source = std::error::Error::source(&error).unwrap();
+        assert_eq!(source.to_string(), "build failed");
+        assert!(source.downcast_ref::<Failure>().is_some());
+    }
+
+    #[test]
+    fn messages_with_sources_show_each_cause_once() {
+        let error = Error::with_source(
+            "greet",
+            Error::with_source("reading names.txt", std::io::Error::other("denied")),
+        );
+        assert_eq!(error.to_string(), "greet: reading names.txt: denied");
+        assert_eq!(
+            format!("{error:?}"),
+            r#"Error { message: "greet: reading names.txt: denied" }"#
+        );
+
+        let error = Error::from_error(failure(
+            "build failed: no network",
+            Some(failure("no network", None)),
+        ));
+        assert_eq!(error.to_string(), "build failed: no network");
+    }
+
+    #[test]
+    fn wrapping_a_bake_error_returns_it() {
+        let error = Error::from_error(Error::with_source("outer", Error::new("inner")));
+        assert_eq!(error.to_string(), "outer: inner");
+        assert!(matches!(error.repr, Repr::Message { .. }));
     }
 }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep the sources of task errors. A task error that implements `std::error::Error + Send + Sync` is no longer flattened to its message: a failed task reports each cause (`task: error: cause`), and `source()` returns the task's error. `bake::Error` keeps the error it wraps in its `From` conversions and gains `Error::with_source`. Errors that only implement `Display` are reported by their message, as before.
 - Let a named `bool` argument be a flag: `--verbose` alone means `true`. `--verbose true` and `--verbose false` still work, since a flag takes the next token only when it is `true` or `false`. Task help shows such arguments as `--verbose [true|false]`, and argument errors name the flag as typed, such as `argument --repeat requires a value` and `unknown argument --unknown-flag`.
 
 ## v0.20.2

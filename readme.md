@@ -86,7 +86,7 @@ By default, `Vec<T>` parameters are repeatable named options. Add `#[bake(positi
 cargo bake files:normalize path/one.md path/two.md :: output
 ```
 
-Task functions return `Result<Output, Error>` where `Output` implements `serde::Serialize` and the error implements `Display`. `bake::Result` is a convenience alias. After the final task, Bake invokes its registered `output` task unless that task handled output itself. The default `output` task prints strings as text, structured values as pretty JSON, and `()` silently. A leading `--json` selects JSON, including for strings and null. Tasks should use stderr for diagnostics when callers need machine-readable stdout.
+Task functions return `Result<Output, Error>` where `Output` implements `serde::Serialize` and the error implements `Display`. `bake::Result` is a convenience alias. An error that implements `std::error::Error + Send + Sync` keeps its sources: a failed task reports its name, the error, and each cause (`notes: releases.md: No such file or directory (os error 2)`), and `source()` returns the task's error for callers that inspect it. `Error::with_source(message, error)` adds context to an error without losing it. After the final task, Bake invokes its registered `output` task unless that task handled output itself. The default `output` task prints strings as text, structured values as pretty JSON, and `()` silently. A leading `--json` selects JSON, including for strings and null. Tasks should use stderr for diagnostics when callers need machine-readable stdout.
 
 The built-in `output` task also works in a chain. Its input is the previous task's result, and it returns that result for further processing:
 
