@@ -393,3 +393,21 @@ fn a_positional_parameter_may_be_called_help() {
     .to_string();
     assert!(output.contains("Parameter :: new :: < String > (\"help\")"));
 }
+
+#[test]
+fn the_adapter_calls_the_task_through_a_binding_made_before_its_parameters() {
+    let output = expand(
+        quote!(),
+        syn::parse_quote!(
+            fn count(count: usize) -> Result<usize> {
+                Ok(count)
+            }
+        ),
+    )
+    .unwrap()
+    .to_string();
+    let binding = output.find("let __bake_function = count ;").unwrap();
+    let parameter = output.find("let count : usize =").unwrap();
+    let call = output.find("__bake_function (count)").unwrap();
+    assert!(binding < parameter && parameter < call, "{output}");
+}

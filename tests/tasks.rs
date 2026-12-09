@@ -987,3 +987,25 @@ fn parameters_may_share_their_task_functions_name() {
     assert_eq!(count(1, 9).unwrap(), vec![1, 9]);
     assert_eq!(full(Full { depth: 2 }).unwrap(), 2);
 }
+
+#[test]
+fn tasks_declared_in_a_function_body_may_share_a_parameters_name() {
+    // `self::inner` cannot name a function declared in a block, so the
+    // adapter must call the function it was generated next to.
+    #[bake::task]
+    fn inner(inner: usize, #[bake(default = 1)] output: usize) -> Result<usize> {
+        Ok(inner + output)
+    }
+
+    let mut registry = Registry::new();
+    registry.register(inner_task()).unwrap();
+    assert_eq!(
+        registry
+            .run_arguments(
+                ".",
+                &["inner".into(), "2".into(), "--output".into(), "3".into()]
+            )
+            .unwrap(),
+        "5\n"
+    );
+}
