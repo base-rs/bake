@@ -193,6 +193,12 @@ Prepare a release with `cargo bake cargo:release:patch` (or `minor`, `major`, or
 
 See [releases.md](releases.md) for the full release history.
 
+### v0.21.0
+
+- Keep the sources of task errors. A task error that implements `std::error::Error + Send + Sync` is no longer flattened to its message: a failed task reports each cause (`task: error: cause`), and `source()` returns the task's error. `bake::Error` keeps the error it wraps in its `From` conversions and gains `Error::with_source`. Errors that only implement `Display` are reported by their message, as before.
+- Let a named `bool` argument be a flag: `--verbose` alone means `true`. `--verbose true` and `--verbose false` still work, since a flag takes the next token only when it is `true` or `false`. Task help shows such arguments as `--verbose [true|false]`, and argument errors name the flag as typed, such as `argument --repeat requires a value` and `unknown argument --unknown-flag`.
+- Move the `cargo-bake` launcher to the separate [`cargo-bake`](https://github.com/base-rs/cargo-bake) package, versioned independently of the library, and stop providing the executable from `bake`. Install it with `cargo install cargo-bake --locked`, after `cargo uninstall bake` if you installed the launcher from `bake` 0.20; task packages keep depending on the `bake` library as before.
+
 ### v0.20.2
 
 - Show parameter types without module paths in task help and argument errors, such as `String` instead of `alloc::string::String`.
@@ -201,10 +207,6 @@ See [releases.md](releases.md) for the full release history.
 ### v0.20.1
 
 - Update project tooling, repository links, and task-library guidance for the `base-rs` organization and `base-project`.
-
-### v0.20.0
-
-- Ship the `cargo-bake` launcher in the `bake` package, installed with `cargo install bake --locked`. Stop publishing a separate `socketry-cargo-bake` package; existing users should uninstall it before installing the combined package.
 
 <!-- bake-readme:releases:end -->
 
