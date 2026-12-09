@@ -339,8 +339,8 @@ fn validate_task(task: &Task) -> Result<()> {
                 .all(|character| character.is_ascii_alphanumeric() || character == '_')
         {
             return Err(Error::new(format!(
-                "invalid parameter name {:?}",
-                parameter.name
+                "task {:?}: invalid parameter name {:?}",
+                task.name, parameter.name
             )));
         }
         if !parameters.insert(&parameter.name) {
@@ -350,9 +350,10 @@ fn validate_task(task: &Task) -> Result<()> {
             )));
         }
         if positional_variadic_seen && parameter.positional {
-            return Err(Error::new(
-                "a positional variadic parameter must be the last positional argument",
-            ));
+            return Err(Error::new(format!(
+                "task {:?}: a positional variadic parameter must be the last positional argument",
+                task.name
+            )));
         }
         if parameter.positional && parameter.repeated {
             positional_variadic_seen = true;
