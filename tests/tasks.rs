@@ -150,6 +150,50 @@ fn values() -> Result<Vec<usize>> {
     Ok(vec![3, 5, 8])
 }
 
+/// Options shared by the measurement tasks.
+#[derive(bake::Options)]
+struct Target {
+    #[bake(default = "app", help = "Package to measure.")]
+    package: String,
+    #[bake(help = "Cases to measure; repeat for more than one.")]
+    cases: Vec<String>,
+    output: Option<PathBuf>,
+    #[bake(default = false)]
+    verbose: bool,
+    #[bake(flatten)]
+    environment: Environment,
+}
+
+/// A nested group whose scalar field is a required named option.
+#[derive(bake::Options)]
+struct Environment {
+    #[bake(help = "Build profile to measure.")]
+    profile: String,
+}
+
+/// Measure a target.
+#[bake::task]
+fn measure(
+    name: String,
+    #[bake(flatten)] target: Target,
+    #[bake(default = 6)] samples: usize,
+) -> Result<Value> {
+    bake::value((
+        name,
+        target.package,
+        target.cases,
+        target.output,
+        target.verbose,
+        target.environment.profile,
+        samples,
+    ))
+}
+
+#[bake::task]
+fn clashing(#[bake(flatten)] target: Target, package: String) -> Result<String> {
+    Ok(format!("{} {package}", target.package))
+}
+
 #[bake::task(name = "output", output)]
 fn custom_output(context: &mut Context, #[bake(input)] input: Value) -> Result<Value> {
     context.write_output(&format!("handled: {input}\n"));
@@ -176,6 +220,7 @@ fn registry() -> Registry {
         effect_task(),
         type_task(),
         values_task(),
+        measure_task(),
     ] {
         registry.register(task).unwrap();
     }
@@ -654,4 +699,97 @@ fn context_processes_have_a_local_working_directory() {
 #[test]
 fn macro_identifiers_do_not_shadow_user_arguments() {
     assert_eq!(run(&["type", "one", "two"]).unwrap(), "one:two\n");
+}
+
+#[test]
+fn option_groups_add_named_options_to_tasks() {
+    let parse =
+        |arguments: &[&str]| -> Value { serde_json::from_str(&run(arguments).unwrap()).unwrap() };
+    assert_eq!(
+        parse(&["measure", "probe", "--profile", "release"]),
+        serde_json::json!(["probe", "app", [], null, false, "release", 6])
+    );
+    assert_eq!(
+        parse(&[
+            "measure",
+            "--package",
+            "library",
+            "--cases",
+            "first",
+            "--cases",
+            "second",
+            "--output",
+            "out.txt",
+            "--verbose",
+            "--profile",
+            "debug",
+            "--samples",
+            "2",
+            "probe",
+        ]),
+        serde_json::json!([
+            "probe",
+            "library",
+            ["first", "second"],
+            "out.txt",
+            true,
+            "debug",
+            2
+        ])
+    );
+    assert!(
+        run(&["measure", "probe"])
+            .unwrap_err()
+            .to_string()
+            .contains("missing argument \"profile\"")
+    );
+    assert!(run(&["measure", "probe", "--profile", "release", "--package"]).is_err());
+}
+
+#[test]
+fn option_group_options_are_listed_in_task_help() {
+    let help = run(&["measure", "--help"]).unwrap();
+    for expected in [
+        "Measure a target.",
+        "--package value: String",
+        "Package to measure.",
+        "--cases value: String",
+        "Cases to measure; repeat for more than one.",
+        "--output value: PathBuf",
+        "--verbose [true|false]: bool",
+        "--profile value: String (named, required)",
+        "Build profile to measure.",
+        "--samples value: usize",
+    ] {
+        assert!(
+            help.contains(expected),
+            "{expected:?} missing from:\n{help}"
+        );
+    }
+}
+
+#[test]
+fn option_group_names_must_not_clash_with_task_parameters() {
+    let error = Registry::new().register(clashing_task()).err().unwrap();
+    assert!(
+        error
+            .to_string()
+            .contains("duplicate parameter \"package\"")
+    );
+    assert_eq!(
+        clashing(
+            Target {
+                package: "group".into(),
+                cases: Vec::new(),
+                output: None,
+                verbose: false,
+                environment: Environment {
+                    profile: "release".into()
+                },
+            },
+            "task".into(),
+        )
+        .unwrap(),
+        "group task"
+    );
 }

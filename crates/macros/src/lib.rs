@@ -3,8 +3,11 @@
 
 //! Compile ordinary Rust functions into explicit Bake task descriptors.
 use proc_macro::TokenStream;
-use quote::{format_ident, quote};
-use syn::{Attribute, Expr, FnArg, ItemFn, LitStr, Pat, Path, Type, parse_macro_input};
+use quote::{ToTokens, format_ident, quote};
+use syn::{
+    Attribute, Data, DeriveInput, Expr, Fields, FnArg, ItemFn, LitStr, Pat, Path, Type,
+    parse_macro_input,
+};
 
 /// Preserve a synchronous function and generate `function_task()` beside it.
 /// Task functions return a Result whose successful value implements Serialize.
@@ -31,6 +34,7 @@ struct ParameterOptions {
     positional: bool,
     context: bool,
     input: bool,
+    flatten: bool,
     help: Option<LitStr>,
 }
 
@@ -56,12 +60,14 @@ fn options(attributes: &mut Vec<Attribute>) -> syn::Result<ParameterOptions> {
                 options.context = true;
             } else if meta.path.is_ident("input") {
                 options.input = true;
+            } else if meta.path.is_ident("flatten") {
+                options.flatten = true;
             } else if meta.path.is_ident("help") {
                 options.help = Some(meta.value()?.parse()?);
             } else {
-                return Err(
-                    meta.error("expected default, named, positional, context, input, or help")
-                );
+                return Err(meta.error(
+                    "expected default, named, positional, context, input, flatten, or help",
+                ));
             }
             Ok(())
         })?;
@@ -168,7 +174,7 @@ fn expand(
         })
         .cloned()
         .collect();
-    let mut parameters = Vec::new();
+    let mut descriptors = Vec::new();
     let mut bindings = Vec::new();
     let mut call_arguments = Vec::new();
     let invocation_context =
@@ -214,6 +220,7 @@ fn expand(
                 || settings.named
                 || settings.positional
                 || settings.context
+                || settings.flatten
                 || settings.help.is_some()
             {
                 return Err(syn::Error::new_spanned(
@@ -237,6 +244,7 @@ fn expand(
                 || settings.positional
                 || settings.help.is_some()
                 || settings.input
+                || settings.flatten
             {
                 return Err(syn::Error::new_spanned(
                     argument,
@@ -247,86 +255,32 @@ fn expand(
             call_arguments.push(quote!(#invocation_context));
             continue;
         }
-        if matches!(parameter_type, Type::Reference(_)) {
-            return Err(syn::Error::new_spanned(
-                parameter_type,
-                "use owned task arguments such as String or PathBuf",
-            ));
-        }
-        let optional_type = inner_type("Option", parameter_type);
-        let repeated_type = inner_type("Vec", parameter_type);
-        if settings.positional && repeated_type.is_none() {
-            return Err(syn::Error::new_spanned(
-                parameter_type,
-                "#[bake(positional)] requires a Vec<T> parameter",
-            ));
-        }
-        if settings.positional && settings.named {
-            return Err(syn::Error::new_spanned(
-                argument,
-                "a positional variadic parameter cannot also be named",
-            ));
-        }
-        let is_positional_parameter = settings.positional
-            || (!settings.named
-                && settings.default.is_none()
-                && optional_type.is_none()
-                && repeated_type.is_none());
-        if has_positional_variadic && is_positional_parameter {
+        let parsed = parameter(
+            &parameter_name,
+            parameter_type,
+            settings,
+            &runtime,
+            &invocation_arguments,
+            Declaration::Task,
+            &*argument,
+        )?;
+        if has_positional_variadic && parsed.positional {
             return Err(syn::Error::new_spanned(
                 argument,
                 "a positional variadic parameter must be the last positional argument",
             ));
         }
-        if settings.positional {
+        if parsed.variadic {
             has_positional_variadic = true;
         }
-        if settings.default.is_some() && (optional_type.is_some() || repeated_type.is_some()) {
-            return Err(syn::Error::new_spanned(
-                parameter_type,
-                "Option and Vec already default to None and empty; use a scalar for an explicit default",
-            ));
-        }
-        let parsed_type = optional_type.or(repeated_type).unwrap_or(parameter_type);
-        let mut parameter = quote!(#runtime::Parameter::new::<#parsed_type>(#parameter_name));
-        let binding = if optional_type.is_some() {
-            parameter = quote!(#parameter.named().optional());
-            quote!(#invocation_arguments.optional::<#parsed_type>(#parameter_name)?)
-        } else if repeated_type.is_some() {
-            parameter = if settings.positional {
-                quote!(#parameter.variadic())
-            } else {
-                quote!(#parameter.repeated())
-            };
-            quote!(#invocation_arguments.repeated::<#parsed_type>(#parameter_name)?)
-        } else if let Some(default) = &settings.default {
-            let description = quote!(#default).to_string();
-            parameter = quote!(#parameter.default(#description));
-            // String literals conveniently initialize String/PathBuf/custom types.
-            // Other expressions retain the parameter's type inference (e.g. 1
-            // for a usize) and must produce that parameter's type.
-            let default = if matches!(default, Expr::Lit(value) if matches!(value.lit, syn::Lit::Str(_)))
-            {
-                quote!((#default).into())
-            } else {
-                quote!(#default)
-            };
-            quote!(#invocation_arguments.optional::<#parsed_type>(#parameter_name)?.unwrap_or_else(|| #default))
-        } else {
-            quote!(#invocation_arguments.required::<#parsed_type>(#parameter_name)?)
-        };
-        if settings.named {
-            parameter = quote!(#parameter.named());
-        }
-        if let Some(help) = settings.help {
-            parameter = quote!(#parameter.help(#help));
-        }
-        parameters.push(parameter);
-        bindings.push(quote!(let #identifier: #parameter_type = #binding;));
+        descriptors.push(parsed.descriptors);
+        let value = parsed.value;
+        bindings.push(quote!(let #identifier: #parameter_type = #value;));
         call_arguments.push(quote!(#identifier));
     }
+    let parameters = parameter_list(&runtime, &descriptors);
     let task = quote! {
-            #runtime::Task::new(#resolved_name, #documentation, vec![#(#parameters),*], |#invocation_context, #invocation_arguments| {
+            #runtime::Task::new(#resolved_name, #documentation, #parameters, |#invocation_context, #invocation_arguments| {
                 #(#bindings)*
                 let output = #function_name(#(#call_arguments),*).map_err(|error| {
                     #[allow(unused_imports)]
@@ -374,6 +328,223 @@ fn expand(
                 factory: #descriptor_name,
                 builtin: #builtin,
             };
+    })
+}
+
+/// Where a parameter is declared. Option group fields are always named options.
+#[derive(Clone, Copy, PartialEq)]
+enum Declaration {
+    Task,
+    Group,
+}
+
+/// A task parameter or option group field, as the generated code describes and reads it.
+struct ParsedParameter {
+    /// An expression yielding the parameter's descriptors: one, or a flattened group's.
+    descriptors: proc_macro2::TokenStream,
+    /// An expression reading the parameter's value from the invocation's arguments.
+    value: proc_macro2::TokenStream,
+    /// Whether the parameter takes bare positional tokens.
+    positional: bool,
+    /// Whether the parameter is a positional variadic `Vec`.
+    variadic: bool,
+}
+
+/// Describe one parameter, so that a task parameter and an option group field with the same type and options behave the same.
+fn parameter(
+    name: &str,
+    parameter_type: &Type,
+    settings: ParameterOptions,
+    runtime: &Path,
+    arguments: &proc_macro2::Ident,
+    declaration: Declaration,
+    declared: &dyn ToTokens,
+) -> syn::Result<ParsedParameter> {
+    if matches!(parameter_type, Type::Reference(_)) {
+        return Err(syn::Error::new_spanned(
+            parameter_type,
+            "use owned task arguments such as String or PathBuf",
+        ));
+    }
+    let optional_type = inner_type("Option", parameter_type);
+    let repeated_type = inner_type("Vec", parameter_type);
+    if settings.flatten {
+        if settings.default.is_some()
+            || settings.named
+            || settings.positional
+            || settings.help.is_some()
+            || settings.context
+            || settings.input
+        {
+            return Err(syn::Error::new_spanned(
+                declared,
+                "#[bake(flatten)] takes no other options",
+            ));
+        }
+        if optional_type.is_some() || repeated_type.is_some() {
+            return Err(syn::Error::new_spanned(
+                parameter_type,
+                "#[bake(flatten)] requires a type that derives bake::Options",
+            ));
+        }
+        return Ok(ParsedParameter {
+            descriptors: quote!(<#parameter_type as #runtime::Options>::parameters()),
+            value: quote!(<#parameter_type as #runtime::Options>::from_arguments(#arguments)?),
+            positional: false,
+            variadic: false,
+        });
+    }
+    if declaration == Declaration::Group
+        && (settings.positional || settings.context || settings.input)
+    {
+        return Err(syn::Error::new_spanned(
+            declared,
+            "option group fields are named options without context, input, or positional",
+        ));
+    }
+    if settings.positional && repeated_type.is_none() {
+        return Err(syn::Error::new_spanned(
+            parameter_type,
+            "#[bake(positional)] requires a Vec<T> parameter",
+        ));
+    }
+    if settings.positional && settings.named {
+        return Err(syn::Error::new_spanned(
+            declared,
+            "a positional variadic parameter cannot also be named",
+        ));
+    }
+    if settings.default.is_some() && (optional_type.is_some() || repeated_type.is_some()) {
+        return Err(syn::Error::new_spanned(
+            parameter_type,
+            "Option and Vec already default to None and empty; use a scalar for an explicit default",
+        ));
+    }
+    let required_scalar =
+        settings.default.is_none() && optional_type.is_none() && repeated_type.is_none();
+    let named = settings.named || (declaration == Declaration::Group && required_scalar);
+    let parsed_type = optional_type.or(repeated_type).unwrap_or(parameter_type);
+    let mut descriptor = quote!(#runtime::Parameter::new::<#parsed_type>(#name));
+    let value = if optional_type.is_some() {
+        descriptor = quote!(#descriptor.named().optional());
+        quote!(#arguments.optional::<#parsed_type>(#name)?)
+    } else if repeated_type.is_some() {
+        descriptor = if settings.positional {
+            quote!(#descriptor.variadic())
+        } else {
+            quote!(#descriptor.repeated())
+        };
+        quote!(#arguments.repeated::<#parsed_type>(#name)?)
+    } else if let Some(default) = &settings.default {
+        let description = quote!(#default).to_string();
+        descriptor = quote!(#descriptor.default(#description));
+        // String literals conveniently initialize String/PathBuf/custom types.
+        // Other expressions retain the parameter's type inference (e.g. 1
+        // for a usize) and must produce that parameter's type.
+        let default = if matches!(default, Expr::Lit(value) if matches!(value.lit, syn::Lit::Str(_)))
+        {
+            quote!((#default).into())
+        } else {
+            quote!(#default)
+        };
+        quote!(#arguments.optional::<#parsed_type>(#name)?.unwrap_or_else(|| #default))
+    } else {
+        quote!(#arguments.required::<#parsed_type>(#name)?)
+    };
+    if named {
+        descriptor = quote!(#descriptor.named());
+    }
+    if let Some(help) = settings.help {
+        descriptor = quote!(#descriptor.help(#help));
+    }
+    Ok(ParsedParameter {
+        descriptors: quote!([#descriptor]),
+        value,
+        positional: settings.positional || (!named && required_scalar),
+        variadic: settings.positional,
+    })
+}
+
+/// Collect the parameters' descriptors in declaration order.
+fn parameter_list(
+    runtime: &Path,
+    descriptors: &[proc_macro2::TokenStream],
+) -> proc_macro2::TokenStream {
+    quote!(::core::iter::empty::<#runtime::Parameter>()#(.chain(#descriptors))*.collect::<::std::vec::Vec<#runtime::Parameter>>())
+}
+
+/// Implement `bake::Options` for a struct whose named fields become named options of every task that flattens it with `#[bake(flatten)]`.
+///
+/// Fields take the same options as task parameters, except `positional`, `context`, and `input`: a scalar field without a default is a required named option.
+#[proc_macro_derive(Options, attributes(bake))]
+pub fn options_group(input: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(input as DeriveInput);
+    expand_options_or_compile_error(item).into()
+}
+
+fn expand_options_or_compile_error(item: DeriveInput) -> proc_macro2::TokenStream {
+    match expand_options(item) {
+        Ok(output) => output,
+        Err(error) => error.into_compile_error(),
+    }
+}
+
+fn expand_options(item: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
+    const SHAPE: &str = "option groups must be non-generic structs with named fields";
+    if !item.generics.params.is_empty() || item.generics.where_clause.is_some() {
+        return Err(syn::Error::new_spanned(&item.generics, SHAPE));
+    }
+    if let Some(attribute) = item
+        .attrs
+        .iter()
+        .find(|attribute| attribute.path().is_ident("bake"))
+    {
+        return Err(syn::Error::new_spanned(
+            attribute,
+            "option groups take #[bake] options on their fields",
+        ));
+    }
+    let Data::Struct(data) = &item.data else {
+        return Err(syn::Error::new_spanned(&item.ident, SHAPE));
+    };
+    let Fields::Named(fields) = &data.fields else {
+        return Err(syn::Error::new_spanned(&item.ident, SHAPE));
+    };
+    let runtime: Path = syn::parse_quote!(::bake);
+    let arguments = format_ident!("__bake_arguments", span = proc_macro2::Span::mixed_site());
+    let mut descriptors = Vec::new();
+    let mut values = Vec::new();
+    for field in &fields.named {
+        let Some(identifier) = &field.ident else {
+            unreachable!("fields of a struct with named fields have names")
+        };
+        let name = identifier.to_string().trim_start_matches("r#").to_owned();
+        let settings = options(&mut field.attrs.clone())?;
+        let parsed = parameter(
+            &name,
+            &field.ty,
+            settings,
+            &runtime,
+            &arguments,
+            Declaration::Group,
+            field,
+        )?;
+        descriptors.push(parsed.descriptors);
+        let value = parsed.value;
+        values.push(quote!(#identifier: #value));
+    }
+    let group = &item.ident;
+    let parameters = parameter_list(&runtime, &descriptors);
+    Ok(quote! {
+        impl #runtime::Options for #group {
+            fn parameters() -> ::std::vec::Vec<#runtime::Parameter> {
+                #parameters
+            }
+
+            fn from_arguments(#arguments: &#runtime::Arguments) -> #runtime::Result<Self> {
+                ::core::result::Result::Ok(Self { #(#values),* })
+            }
+        }
     })
 }
 

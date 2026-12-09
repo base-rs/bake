@@ -1,7 +1,9 @@
 // Released under the MIT License.
 // Copyright, 2026, by Samuel Williams.
 
-use super::{expand, expand_or_compile_error, inner_type};
+use super::{
+    expand, expand_options, expand_options_or_compile_error, expand_or_compile_error, inner_type,
+};
 use quote::quote;
 use syn::Type;
 
@@ -37,6 +39,16 @@ fn rejects_unsupported_signatures() {
         "fn example(#[bake(positional)] first: Vec<String>, #[bake(positional)] second: Vec<String>) {}",
         "fn example(#[bake(input, positional)] value: Value) {}",
         "fn example(#[bake(context, positional)] context: &mut Context) {}",
+        "fn example(#[bake(flatten, help = \"Shared.\")] target: Target) {}",
+        "fn example(#[bake(flatten, default = 1)] target: Target) {}",
+        "fn example(#[bake(flatten, named)] target: Target) {}",
+        "fn example(#[bake(flatten, positional)] targets: Vec<Target>) {}",
+        "fn example(#[bake(flatten)] target: Option<Target>) {}",
+        "fn example(#[bake(flatten)] targets: Vec<Target>) {}",
+        "fn example(#[bake(flatten)] target: &Target) {}",
+        "fn example(#[bake(input, flatten)] value: Value) {}",
+        "fn example(#[bake(context, flatten)] context: &mut Context) {}",
+        "fn example(#[bake(positional)] values: Vec<String>, #[bake(flatten)] target: Target, name: String) {}",
     ] {
         assert!(
             expand(quote!(), syn::parse_str(source).unwrap()).is_err(),
@@ -254,4 +266,94 @@ fn expands_context_parameters_by_convention() {
     .unwrap()
     .to_string();
     assert!(named_context.contains("Parameter :: new :: < String >"));
+}
+
+#[test]
+fn flattened_option_groups_expand_into_the_task() {
+    let output = expand(
+        quote!(),
+        syn::parse_quote! {
+            fn example(name: String, #[bake(flatten)] target: Target, #[bake(default = 6)] samples: usize) {}
+        },
+    )
+    .unwrap()
+    .to_string();
+    assert!(output.contains("< Target as :: bake :: Options > :: parameters ()"));
+    assert!(output.contains("< Target as :: bake :: Options > :: from_arguments"));
+    let name = output.find("\"name\"").unwrap();
+    let group = output.find(":: parameters ()").unwrap();
+    let samples = output.find("\"samples\"").unwrap();
+    assert!(name < group && group < samples, "{output}");
+}
+
+#[test]
+fn rejects_unsupported_option_groups() {
+    for source in [
+        "struct Group<T> { value: T }",
+        "struct Group where (): Copy { value: String }",
+        "#[bake(flatten)] struct Group { value: String }",
+        "enum Group { Value }",
+        "struct Group(String);",
+        "struct Group;",
+        "struct Group { #[bake(positional)] values: Vec<String> }",
+        "struct Group { #[bake(context)] context: Context }",
+        "struct Group { #[bake(input)] value: Value }",
+        "struct Group { value: &'static str }",
+        "struct Group { #[bake(unknown)] value: String }",
+        "struct Group { #[bake(default = 1)] values: Vec<usize> }",
+        "struct Group { #[bake(flatten, help = \"Nested.\")] nested: Nested }",
+    ] {
+        assert!(
+            expand_options(syn::parse_str(source).unwrap()).is_err(),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn option_group_fields_are_named_options() {
+    let output = expand_options(syn::parse_quote! {
+        struct Group {
+            #[bake(help = "Required.")]
+            required: String,
+            #[bake(default = "app")]
+            package: String,
+            #[bake(named)]
+            explicit: String,
+            output: Option<std::path::PathBuf>,
+            cases: Vec<String>,
+            r#type: String,
+            #[bake(flatten)]
+            nested: Nested,
+        }
+    })
+    .unwrap()
+    .to_string();
+    assert!(output.contains("impl :: bake :: Options for Group"));
+    assert!(output.contains(
+        "Parameter :: new :: < String > (\"required\") . named () . help (\"Required.\")"
+    ));
+    assert!(output.contains(". default (\"\\\"app\\\"\")"));
+    assert!(!output.contains(". default (\"\\\"app\\\"\") . named ()"));
+    assert!(output.contains("(\"explicit\") . named ()"));
+    assert!(output.contains("(\"type\")"));
+    assert!(output.contains("< Nested as :: bake :: Options > :: from_arguments"));
+}
+
+#[test]
+fn option_group_errors_become_compile_errors() {
+    let failure = expand_options_or_compile_error(syn::parse_quote!(
+        struct Group(String);
+    ))
+    .to_string();
+    assert!(failure.contains("compile_error"));
+    assert!(failure.contains("option groups must be non-generic structs with named fields"));
+
+    let success = expand_options_or_compile_error(syn::parse_quote!(
+        struct Group {
+            value: String,
+        }
+    ))
+    .to_string();
+    assert!(!success.contains("compile_error"));
 }

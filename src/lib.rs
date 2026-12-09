@@ -12,6 +12,7 @@ extern crate self as bake;
 mod arguments;
 mod context;
 mod error;
+mod options;
 mod output;
 mod output_format;
 mod parameter;
@@ -29,9 +30,10 @@ pub mod __private {
 }
 
 pub use arguments::Arguments;
-pub use bake_macros::task;
+pub use bake_macros::{Options, task};
 pub use context::Context;
 pub use error::{Error, Result};
+pub use options::Options;
 pub use output_format::OutputFormat;
 /// Compatibility name for [`OutputFormat`].
 pub use output_format::OutputFormat as Format;
