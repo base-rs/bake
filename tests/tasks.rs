@@ -203,19 +203,31 @@ fn positional_arguments_and_typed_defaults() {
 }
 
 #[test]
-fn named_arguments_use_two_tokens_and_boolean_values_are_explicit() {
+fn named_arguments_use_two_tokens_and_boolean_flags_may_omit_the_value() {
     for arguments in [
         vec!["greet", "Sam", "--excited", "true"],
         vec!["greet", "--excited", "true", "Sam"],
         vec!["greet", "--name", "Sam", "--excited", "true"],
+        vec!["greet", "Sam", "--excited"],
+        vec!["greet", "--excited", "Sam"],
+        vec!["greet", "--excited", "--name", "Sam"],
     ] {
-        assert_eq!(run(&arguments).unwrap(), "Sam!\n");
+        assert_eq!(run(&arguments).unwrap(), "Sam!\n", "{arguments:?}");
     }
     assert_eq!(
         run(&["greet", "Sam", "--excited", "false"]).unwrap(),
         "Sam.\n"
     );
-    assert!(run(&["greet", "Sam", "--excited"]).is_err());
+    assert_eq!(
+        run(&["greet", "Sam", "--excited", "::", "previous"]).unwrap(),
+        "Sam!\n"
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&run(&["collect_files", "--recursive", "a"]).unwrap())
+            .unwrap(),
+        serde_json::json!([["a"], true])
+    );
+    assert!(run(&["greet", "Sam", "--excited", "yes"]).is_err());
     assert!(run(&["greet", "Sam", "excited=true"]).is_err());
     assert!(run(&["greet", "Sam", "--excited=true"]).is_err());
 }
@@ -312,9 +324,15 @@ fn argument_errors_are_actionable() {
             vec!["greet", "Sam", "--repeat=many"],
             "separate `--name value` tokens",
         ),
-        (vec!["greet", "Sam", "--unknown"], "unknown argument"),
+        (
+            vec!["greet", "Sam", "--unknown-flag"],
+            "unknown argument --unknown-flag",
+        ),
         (vec!["greet", "Sam", "--name", "Again"], "more than once"),
-        (vec!["greet", "Sam", "--repeat"], "requires a value"),
+        (
+            vec!["greet", "Sam", "--repeat"],
+            "argument --repeat requires a value",
+        ),
         (
             vec!["greet", "Sam", "--repeat", "::", "previous"],
             "requires a value",
@@ -547,7 +565,7 @@ fn run_with_registry(registry: Registry, arguments: &[&str]) -> String {
 fn help_contains_parameters_and_is_sorted() {
     let help = run(&["greet", "--help"]).unwrap();
     assert!(help.contains("--repeat value: usize"));
-    assert!(help.contains("--excited value: bool"));
+    assert!(help.contains("--excited [true|false]: bool"));
     assert!(help.contains("default: 1"));
     assert!(
         run(&["required", "--help"])

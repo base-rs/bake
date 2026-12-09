@@ -13,6 +13,8 @@ pub struct Parameter {
     pub(crate) positional: bool,
     pub(crate) required: bool,
     pub(crate) repeated: bool,
+    /// A `bool`: a named flag without a value means `true`.
+    pub(crate) flag: bool,
     pub(crate) default: Option<String>,
     pub(crate) description: String,
     pub(crate) validate: fn(&str) -> Result<()>,
@@ -30,6 +32,7 @@ impl Parameter {
             positional: true,
             required: true,
             repeated: false,
+            flag: std::any::type_name::<Value>() == "bool",
             default: None,
             description: String::new(),
             validate: |value| parse::<Value>(value).map(|_| ()),

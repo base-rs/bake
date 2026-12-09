@@ -57,7 +57,7 @@ cargo bake --locked test --all-targets true
 cargo bake --locked test:coverage --all-targets true
 cargo bake --locked --list
 cargo bake --locked test:external
-cargo bake --locked greet Samuel --excited true
+cargo bake --locked greet Samuel --excited
 cargo bake --locked releases:notes Unreleased
 ```
 
