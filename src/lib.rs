@@ -17,11 +17,13 @@ mod output_format;
 mod parameter;
 mod registry;
 mod task;
+mod task_error;
 mod task_name;
 
 #[doc(hidden)]
 pub mod __private {
     pub use crate::registry::{TASK_REGISTRATIONS, TaskRegistration};
+    pub use crate::task_error::{BakeKind, Kind, MessageKind, StdKind};
     pub use crate::task_name::TaskName;
     pub use linkme;
 }
