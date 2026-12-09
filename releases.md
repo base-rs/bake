@@ -1,6 +1,6 @@
 # Releases
 
-## Unreleased
+## v0.23.0
 
 - Reformat task help: the task's documentation comes first, then a usage line, then positional arguments and named options in separate aligned sections, such as `--repeat <usize>    [default: 1]`. Each entry notes only what differs from the usual case for its kind, and empty sections are omitted. Lines longer than 100 columns wrap, keeping the documentation's own line breaks, lists, and code blocks.
 - Align `--list` to the longest task name and show the first paragraph of each task's documentation, wrapped, instead of its first line.
