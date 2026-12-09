@@ -182,6 +182,9 @@ fn expand(
     let invocation_arguments =
         format_ident!("__bake_arguments", span = proc_macro2::Span::mixed_site());
     let resolved_name = format_ident!("__BAKE_TASK_NAME", span = proc_macro2::Span::mixed_site());
+    // Parameter locals take the parameters' own names, so that defaults can
+    // refer to earlier parameters; one may also share the function's name.
+    let task_function = format_ident!("__bake_function", span = proc_macro2::Span::mixed_site());
     let mut has_context = false;
     let mut has_input = false;
     let mut has_positional_variadic = false;
@@ -281,8 +284,9 @@ fn expand(
     let parameters = parameter_list(&runtime, &descriptors);
     let task = quote! {
             #runtime::Task::new(#resolved_name, #documentation, #parameters, |#invocation_context, #invocation_arguments| {
+                let #task_function = #function_name;
                 #(#bindings)*
-                let output = #function_name(#(#call_arguments),*).map_err(|error| {
+                let output = #task_function(#(#call_arguments),*).map_err(|error| {
                     #[allow(unused_imports)]
                     use #runtime::__private::{BakeKind as _, MessageKind as _, StdKind as _};
                     (&&&#runtime::__private::Kind::of(&error)).bake_error_kind().convert(error)

@@ -222,6 +222,24 @@ fn clashing(#[bake(flatten)] target: Target, package: String) -> Result<String> 
     Ok(format!("{} {package}", target.package))
 }
 
+/// A parameter may share its task function's name.
+#[bake::task]
+fn count(count: usize, #[bake(default = count + 1)] next: usize) -> Result<Vec<usize>> {
+    Ok(vec![count, next])
+}
+
+/// An option group whose natural name is the task's.
+#[derive(bake::Options)]
+struct Full {
+    #[bake(default = 2)]
+    depth: usize,
+}
+
+#[bake::task]
+fn full(#[bake(flatten)] full: Full) -> Result<usize> {
+    Ok(full.depth)
+}
+
 #[bake::task(name = "output", output)]
 fn custom_output(context: &mut Context, #[bake(input)] input: Value) -> Result<Value> {
     context.write_output(&format!("handled: {input}\n"));
@@ -249,6 +267,8 @@ fn registry() -> Registry {
         type_task(),
         values_task(),
         measure_task(),
+        count_task(),
+        full_task(),
         collect_target_task(),
     ] {
         registry.register(task).unwrap();
@@ -958,4 +978,12 @@ fn help_is_available_anywhere_in_a_tasks_arguments() {
         context.call("add", &["--help"]).unwrap_err().to_string(),
         "add: help is only available from the command line"
     );
+}
+
+#[test]
+fn parameters_may_share_their_task_functions_name() {
+    assert_eq!(run(&["--json", "count", "3"]).unwrap(), "[\n  3,\n  4\n]\n");
+    assert_eq!(run(&["full", "--depth", "5"]).unwrap(), "5\n");
+    assert_eq!(count(1, 9).unwrap(), vec![1, 9]);
+    assert_eq!(full(Full { depth: 2 }).unwrap(), 2);
 }
