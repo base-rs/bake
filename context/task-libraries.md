@@ -109,7 +109,7 @@ use std::path::Path;
 /// Read the notes for an exact release heading from a document file.
 pub fn read_notes(path: &Path, version: &str) -> Result<String> {
     let document = std::fs::read_to_string(path)
-        .map_err(|error| Error::new(format!("{}: {error}", path.display())))?;
+        .map_err(|error| Error::with_source(path.display().to_string(), error))?;
     Ok(crate::extract_notes(&document, version)?.to_owned())
 }
 ```

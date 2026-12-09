@@ -189,6 +189,8 @@ impl Registry {
                     } else {
                         parameter.name.clone()
                     }
+                } else if parameter.flag {
+                    format!("--{} [true|false]", parameter.name.replace('_', "-"))
                 } else {
                     format!("--{} value", parameter.name.replace('_', "-"))
                 };
@@ -524,7 +526,7 @@ mod tests {
 
         let help = registry.help(Some("inspect")).unwrap();
         assert!(help.contains("name: String (positional, required)"));
-        assert!(help.contains("--excited value: bool (named, optional, default: false)"));
+        assert!(help.contains("--excited [true|false]: bool (named, optional, default: false)"));
         assert!(help.contains("--label value: String (named, optional, repeatable)"));
         assert!(help.contains("Repeat this option."));
 

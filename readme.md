@@ -11,7 +11,7 @@ Install the [`cargo-bake`](https://github.com/base-rs/cargo-bake) launcher, then
 ```sh
 cargo install cargo-bake --locked
 cargo bake --list
-cargo bake greet Samuel --excited true --labels Rust
+cargo bake greet Samuel --excited --labels Rust
 cargo bake greet --help
 cargo bake add 20 22 :: result
 cargo bake releases:notes Unreleased
@@ -64,13 +64,13 @@ fn main() -> Result<()> {
 | `output: Option<PathBuf>` | Optional named argument, defaults to `None` |
 | `labels: Vec<String>` | Repeatable named argument, defaults to an empty vector |
 | `#[bake(positional)] paths: Vec<PathBuf>` | Variadic positional arguments, consumed through `::` or the end of the command |
-| `#[bake(default = false)] verbose: bool` | `--verbose true` or `--verbose false` |
+| `#[bake(default = false)] verbose: bool` | `--verbose`, `--verbose true` or `--verbose false` |
 | `context: &mut Context` | Injected execution context, omitted from command-line arguments |
 | `#[bake(input)] input: Value` | Injected result from the preceding task in a chain |
 
 Values implement `FromStr`, with a displayable error. Custom argument types can implement that trait. Defaults other than string literals must produce the parameter's type. Defaults are evaluated when invoking the task. Parameter help comes from `#[bake(help = "...")]`; task help comes from Rust documentation comments. An explicitly marked `#[bake(context)]` parameter may have another name.
 
-Named arguments use two tokens: `--name value`. This also applies to boolean and repeatable arguments. Equals signs are not a named-argument separator; flag names accept hyphens in place of underscores. Use `--` before positional values that look like options. `::` is reserved as a task separator. UTF-8 task arguments are required.
+Named arguments use two tokens: `--name value`. This also applies to repeatable arguments. A named `bool` is a flag: `--verbose` alone means `true`, and it takes the next token as its value only when that token is `true` or `false`. Equals signs are not a named-argument separator; flag names accept hyphens in place of underscores. Use `--` before positional values that look like options. `::` is reserved as a task separator. UTF-8 task arguments are required.
 
 By default, `Vec<T>` parameters are repeatable named options. Add `#[bake(positional)]` to make a `Vec<T>` consume bare positional values instead. It must be the last positional parameter in its task. Since it cannot infer where a following task starts, use `::` before another task:
 
@@ -78,7 +78,7 @@ By default, `Vec<T>` parameters are repeatable named options. Add `#[bake(positi
 cargo bake files:normalize path/one.md path/two.md :: output
 ```
 
-Task functions return `Result<Output, Error>` where `Output` implements `serde::Serialize` and the error implements `Display`. `bake::Result` is a convenience alias. After the final task, Bake invokes its registered `output` task unless that task handled output itself. The default `output` task prints strings as text, structured values as pretty JSON, and `()` silently. A leading `--json` selects JSON, including for strings and null. Tasks should use stderr for diagnostics when callers need machine-readable stdout.
+Task functions return `Result<Output, Error>` where `Output` implements `serde::Serialize` and the error implements `Display`. `bake::Result` is a convenience alias. An error that implements `std::error::Error + Send + Sync` keeps its sources: a failed task reports its name, the error, and each cause (`notes: releases.md: No such file or directory (os error 2)`), and `source()` returns the task's error for callers that inspect it. `Error::with_source(message, error)` adds context to an error without losing it. After the final task, Bake invokes its registered `output` task unless that task handled output itself. The default `output` task prints strings as text, structured values as pretty JSON, and `()` silently. A leading `--json` selects JSON, including for strings and null. Tasks should use stderr for diagnostics when callers need machine-readable stdout.
 
 The built-in `output` task also works in a chain. Its input is the previous task's result, and it returns that result for further processing:
 

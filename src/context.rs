@@ -112,7 +112,8 @@ impl Context {
         self.depth += 1;
         let result = handler(self, &invocation.arguments);
         self.depth -= 1;
-        let result = result.map_err(|error| Error::new(format!("{}: {error}", invocation.name)))?;
+        let result = result
+            .map_err(|error| Error::with_source(invocation.name.clone(), error.into_source()))?;
         self.previous = result.clone();
         Ok(result)
     }

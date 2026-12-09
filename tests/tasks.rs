@@ -87,6 +87,52 @@ fn failing_optional_hook() -> Result<()> {
     Err(Error::new("hook failure"))
 }
 
+#[derive(Debug)]
+struct MissingTool {
+    build: std::io::Error,
+}
+
+impl std::fmt::Display for MissingTool {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("valgrind not found")
+    }
+}
+
+impl std::error::Error for MissingTool {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.build)
+    }
+}
+
+#[bake::task]
+fn typed_failure() -> std::result::Result<(), MissingTool> {
+    Err(MissingTool {
+        build: std::io::Error::other("tec build failed"),
+    })
+}
+
+#[bake::task]
+fn message_failure() -> std::result::Result<(), String> {
+    Err("plain message".to_owned())
+}
+
+/// Not `Send`, so it is reported by its message.
+#[derive(Debug)]
+struct LocalFailure(std::rc::Rc<str>);
+
+impl std::fmt::Display for LocalFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for LocalFailure {}
+
+#[bake::task]
+fn local_failure() -> std::result::Result<(), LocalFailure> {
+    Err(LocalFailure("local message".into()))
+}
+
 static CALLS: AtomicUsize = AtomicUsize::new(0);
 #[bake::task]
 fn effect() -> Result<()> {
@@ -124,6 +170,9 @@ fn registry() -> Registry {
         recurse_task(),
         required_task(),
         fail_task(),
+        typed_failure_task(),
+        message_failure_task(),
+        local_failure_task(),
         effect_task(),
         type_task(),
         values_task(),
@@ -154,19 +203,31 @@ fn positional_arguments_and_typed_defaults() {
 }
 
 #[test]
-fn named_arguments_use_two_tokens_and_boolean_values_are_explicit() {
+fn named_arguments_use_two_tokens_and_boolean_flags_may_omit_the_value() {
     for arguments in [
         vec!["greet", "Sam", "--excited", "true"],
         vec!["greet", "--excited", "true", "Sam"],
         vec!["greet", "--name", "Sam", "--excited", "true"],
+        vec!["greet", "Sam", "--excited"],
+        vec!["greet", "--excited", "Sam"],
+        vec!["greet", "--excited", "--name", "Sam"],
     ] {
-        assert_eq!(run(&arguments).unwrap(), "Sam!\n");
+        assert_eq!(run(&arguments).unwrap(), "Sam!\n", "{arguments:?}");
     }
     assert_eq!(
         run(&["greet", "Sam", "--excited", "false"]).unwrap(),
         "Sam.\n"
     );
-    assert!(run(&["greet", "Sam", "--excited"]).is_err());
+    assert_eq!(
+        run(&["greet", "Sam", "--excited", "::", "previous"]).unwrap(),
+        "Sam!\n"
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&run(&["collect_files", "--recursive", "a"]).unwrap())
+            .unwrap(),
+        serde_json::json!([["a"], true])
+    );
+    assert!(run(&["greet", "Sam", "--excited", "yes"]).is_err());
     assert!(run(&["greet", "Sam", "excited=true"]).is_err());
     assert!(run(&["greet", "Sam", "--excited=true"]).is_err());
 }
@@ -263,9 +324,15 @@ fn argument_errors_are_actionable() {
             vec!["greet", "Sam", "--repeat=many"],
             "separate `--name value` tokens",
         ),
-        (vec!["greet", "Sam", "--unknown"], "unknown argument"),
+        (
+            vec!["greet", "Sam", "--unknown-flag"],
+            "unknown argument --unknown-flag",
+        ),
         (vec!["greet", "Sam", "--name", "Again"], "more than once"),
-        (vec!["greet", "Sam", "--repeat"], "requires a value"),
+        (
+            vec!["greet", "Sam", "--repeat"],
+            "argument --repeat requires a value",
+        ),
         (
             vec!["greet", "Sam", "--repeat", "::", "previous"],
             "requires a value",
@@ -280,6 +347,36 @@ fn argument_errors_are_actionable() {
             "{arguments:?}"
         );
     }
+}
+
+#[test]
+fn task_errors_keep_their_sources() {
+    let error = run(&["typed_failure"]).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "typed_failure: valgrind not found: tec build failed"
+    );
+    let source = std::error::Error::source(&error).unwrap();
+    assert!(source.downcast_ref::<MissingTool>().is_some());
+    assert_eq!(source.source().unwrap().to_string(), "tec build failed");
+
+    let error = run(&["fail"]).unwrap_err();
+    assert_eq!(error.to_string(), "fail: intentional failure");
+    assert!(
+        std::error::Error::source(&error)
+            .unwrap()
+            .downcast_ref::<Error>()
+            .is_some()
+    );
+
+    assert_eq!(
+        run(&["message_failure"]).unwrap_err().to_string(),
+        "message_failure: plain message"
+    );
+    assert_eq!(
+        run(&["local_failure"]).unwrap_err().to_string(),
+        "local_failure: local message"
+    );
 }
 
 #[test]
@@ -468,7 +565,7 @@ fn run_with_registry(registry: Registry, arguments: &[&str]) -> String {
 fn help_contains_parameters_and_is_sorted() {
     let help = run(&["greet", "--help"]).unwrap();
     assert!(help.contains("--repeat value: usize"));
-    assert!(help.contains("--excited value: bool"));
+    assert!(help.contains("--excited [true|false]: bool"));
     assert!(help.contains("default: 1"));
     assert!(
         run(&["required", "--help"])
