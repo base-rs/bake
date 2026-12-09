@@ -1,5 +1,9 @@
 # Releases
 
+## Unreleased
+
+- Recommend open-ended minimum requirements, such as `bake = ">=0.20"`, for task libraries and task binaries, instead of `bake = "0"`: a requirement that excludes the `bake` a task binary selects makes Cargo link a second `bake`, whose tasks are not discovered.
+
 ## v0.21.0
 
 - Keep the sources of task errors. A task error that implements `std::error::Error + Send + Sync` is no longer flattened to its message: a failed task reports each cause (`task: error: cause`), and `source()` returns the task's error. `bake::Error` keeps the error it wraps in its `From` conversions and gains `Error::with_source`. Errors that only implement `Display` are reported by their message, as before.
