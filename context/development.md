@@ -13,7 +13,8 @@ Bake is a Cargo-compatible task runner inspired by Samuel Williams's Ruby Bake. 
 - src/options.rs: the `Options` trait for option groups, which `#[derive(bake::Options)]` implements and `#[bake(flatten)]` adds to a task.
 - src/task.rs: task descriptor and handler interface.
 - src/task_name.rs: constant-evaluated crate and module namespace inference.
-- src/registry.rs: registration, namespace imports, command planning, help and output.
+- src/registry.rs: registration, namespace imports, command planning, and output.
+- src/help.rs: the task list, task help, text wrapping, and suggestions for mistyped names.
 - src/output_format.rs: supported output formats and their names.
 - src/output.rs: replaceable default output, raw/JSON/NDJSON formatting, and null sink.
 - src/context.rs: shared state, project root, previous result, nested calls.

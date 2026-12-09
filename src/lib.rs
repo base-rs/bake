@@ -12,6 +12,7 @@ extern crate self as bake;
 mod arguments;
 mod context;
 mod error;
+mod help;
 mod options;
 mod output;
 mod output_format;

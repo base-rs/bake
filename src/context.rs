@@ -2,7 +2,7 @@
 // Copyright, 2026, by Samuel Williams.
 
 use crate::OutputFormat;
-use crate::registry::Invocation;
+use crate::registry::{Invocation, Plan};
 use crate::{Error, Registry, Result, Value};
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
@@ -80,7 +80,11 @@ impl Context {
             .chain(arguments.iter().copied())
             .map(str::to_owned)
             .collect();
-        let mut invocations = self.registry.plan(&tokens)?;
+        let Plan::Run(mut invocations) = self.registry.plan(&tokens)? else {
+            return Err(Error::new(format!(
+                "{name}: help is only available from the command line"
+            )));
+        };
         if invocations.len() != 1 {
             return Err(Error::new("Context::call accepts exactly one task"));
         }

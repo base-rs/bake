@@ -18,6 +18,40 @@ where
     })
 }
 
+/// The result of reading one task's arguments from a command line.
+pub(crate) enum Extracted {
+    /// The task's arguments, and how many tokens they used.
+    Arguments(Arguments, usize),
+    /// `--help` or `-h` appeared among the task's options.
+    Help,
+}
+
+/// Whether a task's tokens, up to the next task or `--`, ask for its help.
+/// The token after an option that takes a value is that option's value.
+pub(crate) fn requests_help(parameters: &[Parameter], tokens: &[String]) -> bool {
+    let mut tokens = tokens
+        .iter()
+        .take_while(|token| *token != "::" && *token != "--");
+    while let Some(token) = tokens.next() {
+        if is_help(token) {
+            return true;
+        }
+        let takes_value = token.strip_prefix("--").is_some_and(|name| {
+            parameters
+                .iter()
+                .any(|parameter| !parameter.flag && parameter.name == name.replace('-', "_"))
+        });
+        if takes_value {
+            tokens.next();
+        }
+    }
+    false
+}
+
+fn is_help(token: &str) -> bool {
+    token == "--help" || token == "-h"
+}
+
 /// Validated command-line values, converted to Rust types by the task adapter.
 #[derive(Default, Debug)]
 pub struct Arguments(BTreeMap<String, Vec<String>>);
@@ -68,7 +102,11 @@ impl Arguments {
         Ok(())
     }
 
-    pub(crate) fn extract(parameters: &[Parameter], tokens: &[String]) -> Result<(Self, usize)> {
+    pub(crate) fn extract(
+        task: &str,
+        parameters: &[Parameter],
+        tokens: &[String],
+    ) -> Result<Extracted> {
         let mut arguments = Self::default();
         let mut consumed = 0;
         let mut options = true;
@@ -80,6 +118,9 @@ impl Arguments {
                 options = false;
                 consumed += 1;
                 continue;
+            }
+            if options && is_help(token) {
+                return Ok(Extracted::Help);
             }
             let named = if options {
                 token.strip_prefix("--")
@@ -95,7 +136,7 @@ impl Arguments {
                 let parameter = parameters
                     .iter()
                     .find(|parameter| parameter.name == name.replace('-', "_"))
-                    .ok_or_else(|| Error::new(format!("unknown argument {token}")))?;
+                    .ok_or_else(|| unknown_argument(task, parameters, token))?;
                 consumed += 1;
                 let value = tokens
                     .get(consumed)
@@ -132,7 +173,20 @@ impl Arguments {
                 return Err(Error::new(format!("missing argument {:?}", parameter.name)));
             }
         }
-        Ok((arguments, consumed))
+        Ok(Extracted::Arguments(arguments, consumed))
+    }
+}
+
+fn unknown_argument(task: &str, parameters: &[Parameter], token: &str) -> Error {
+    let names: Vec<_> = parameters
+        .iter()
+        .map(|parameter| format!("--{}", parameter.name.replace('_', "-")))
+        .collect();
+    match crate::help::suggestion(token, names.iter().map(String::as_str)) {
+        Some(name) => Error::new(format!("unknown argument {token}; did you mean {name}?")),
+        None => Error::new(format!(
+            "unknown argument {token}; use `{task} --help` to see its arguments"
+        )),
     }
 }
 
@@ -188,6 +242,7 @@ mod tests {
 
         assert!(
             Arguments::extract(
+                "count",
                 &[Parameter::new::<usize>("count")],
                 &["not a number".to_owned()],
             )

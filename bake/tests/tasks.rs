@@ -74,7 +74,7 @@ fn reports_task_errors_and_handles_help() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("addition overflow"));
 
     assert!(stdout(run(&["--help"])).contains("cargo:packages"));
-    assert!(stdout(run(&["greet", "--help"])).contains("--excited [true|false]"));
+    assert!(stdout(run(&["greet", "--help"])).contains("--excited [<bool>]"));
 }
 
 #[test]

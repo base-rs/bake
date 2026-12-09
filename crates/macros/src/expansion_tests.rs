@@ -48,6 +48,9 @@ fn rejects_unsupported_signatures() {
         "fn example(#[bake(flatten)] target: &Target) {}",
         "fn example(#[bake(input, flatten)] value: Value) {}",
         "fn example(#[bake(context, flatten)] context: &mut Context) {}",
+        "fn example(#[bake(named)] help: String) {}",
+        "fn example(help: Option<String>) {}",
+        "fn example(#[bake(default = 1)] help: usize) {}",
         "fn example(#[bake(positional)] values: Vec<String>, #[bake(flatten)] target: Target, name: String) {}",
     ] {
         assert!(
@@ -303,6 +306,7 @@ fn rejects_unsupported_option_groups() {
         "struct Group { #[bake(default = 1)] values: Vec<usize> }",
         "struct Group { #[bake(flatten, help = \"Nested.\")] nested: Nested }",
         "#[bake(runtime)] struct Group { value: String }",
+        "struct Group { help: String }",
         "#[bake(runtime = 42)] struct Group { value: String }",
     ] {
         assert!(
@@ -375,4 +379,17 @@ fn option_groups_use_a_renamed_runtime() {
     assert!(output.contains("impl :: renamed :: Options for Group"));
     assert!(output.contains(":: renamed :: Parameter :: new"));
     assert!(output.contains("< Nested as :: renamed :: Options >"));
+}
+
+#[test]
+fn a_positional_parameter_may_be_called_help() {
+    let output = expand(
+        quote!(),
+        syn::parse_quote!(
+            fn example(help: String) {}
+        ),
+    )
+    .unwrap()
+    .to_string();
+    assert!(output.contains("Parameter :: new :: < String > (\"help\")"));
 }

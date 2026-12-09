@@ -372,8 +372,11 @@ fn positional_variadic_arguments_consume_values_until_the_chain_separator() {
     );
 
     let help = registry().help(Some("collect_files")).unwrap();
-    assert!(help.contains("files..."));
-    assert!(help.contains("Files to collect."));
+    assert!(
+        help.contains("<files: String>...  Files to collect."),
+        "{help}"
+    );
+    assert!(help.contains("Usage: collect_files [OPTIONS] [<files>...]"));
 }
 
 #[test]
@@ -400,7 +403,15 @@ fn argument_errors_are_actionable() {
         ),
         (
             vec!["greet", "Sam", "--unknown-flag"],
-            "unknown argument --unknown-flag",
+            "greet: unknown argument --unknown-flag; use `greet --help` to see its arguments",
+        ),
+        (
+            vec!["greet", "Sam", "--repat", "2"],
+            "greet: unknown argument --repat; did you mean --repeat?",
+        ),
+        (
+            vec!["gret", "Sam"],
+            "unknown task \"gret\"; did you mean \"greet\"?",
         ),
         (vec!["greet", "Sam", "--name", "Again"], "more than once"),
         (
@@ -412,7 +423,10 @@ fn argument_errors_are_actionable() {
             "requires a value",
         ),
         (vec!["required"], "missing argument"),
-        (vec!["missing"], "unknown task"),
+        (
+            vec!["missing"],
+            "unknown task \"missing\"; use --list to see available tasks",
+        ),
         (vec!["::"], "expected a task name"),
         (vec!["previous", "::"], "expected a task after"),
     ] {
@@ -637,10 +651,18 @@ fn run_with_registry(registry: Registry, arguments: &[&str]) -> String {
 
 #[test]
 fn help_contains_parameters_and_is_sorted() {
-    let help = run(&["greet", "--help"]).unwrap();
-    assert!(help.contains("--repeat value: usize"));
-    assert!(help.contains("--excited [true|false]: bool"));
-    assert!(help.contains("default: 1"));
+    assert_eq!(
+        run(&["greet", "--help"]).unwrap(),
+        "Usage: greet [OPTIONS] <name>
+
+Arguments:
+  <name: String>
+
+Options:
+  --excited [<bool>]  [default: false]
+  --repeat <usize>    [default: 1]
+"
+    );
     assert!(
         run(&["required", "--help"])
             .unwrap()
@@ -780,15 +802,16 @@ fn option_group_options_are_listed_in_task_help() {
     let help = run(&["measure", "--help"]).unwrap();
     for expected in [
         "Measure a target.",
-        "--package value: String",
-        "Package to measure.",
-        "--cases value: String",
+        "Usage: measure --profile <String> [OPTIONS] <name>",
+        "--package <String>",
+        "Package to measure. [default: \"app\"]",
+        "--cases <String>...",
         "Cases to measure; repeat for more than one.",
-        "--output value: PathBuf",
-        "--verbose [true|false]: bool",
-        "--profile value: String (named, required)",
-        "Build profile to measure.",
-        "--samples value: usize",
+        "--output <PathBuf>",
+        "--verbose [<bool>]",
+        "--profile <String>",
+        "Build profile to measure. [required]",
+        "--samples <usize>",
     ] {
         assert!(
             help.contains(expected),
@@ -873,5 +896,66 @@ fn option_groups_clash_with_each_other_and_combine_with_positional_arguments() {
     assert_eq!(
         parsed,
         serde_json::json!(["audio", "player", "debug", ["first.wav", "second.wav"]])
+    );
+}
+
+#[test]
+fn help_is_available_anywhere_in_a_tasks_arguments() {
+    let greet = run(&["greet", "--help"]).unwrap();
+    for arguments in [
+        vec!["greet", "-h"],
+        vec!["greet", "Sam", "--help"],
+        vec!["greet", "--excited", "--help"],
+        vec!["greet", "Sam", "--repeat", "many", "--help"],
+        vec!["greet", "--help", "::", "previous"],
+        vec!["--json", "greet", "--help"],
+    ] {
+        assert_eq!(run(&arguments).unwrap(), greet, "{arguments:?}");
+    }
+
+    let add = run(&["add", "--help"]).unwrap();
+    assert!(add.contains("Usage: add <left> <right>"), "{add}");
+    assert_eq!(run(&["greet", "Sam", "::", "add", "--help"]).unwrap(), add);
+    assert_eq!(run(&["greet", "Sam", "add", "-h"]).unwrap(), add);
+
+    assert_eq!(run(&["greet", "--", "-h"]).unwrap(), "-h.\n");
+    assert!(
+        run(&["greet", "Sam", "--repeat", "many", "::", "add", "--help"])
+            .unwrap_err()
+            .to_string()
+            .contains("invalid usize")
+    );
+    assert_eq!(run(&["-h"]).unwrap(), run(&["--list"]).unwrap());
+    // A help token that is an option's value does not hide another error.
+    assert!(
+        run(&["greet", "--repeat", "--help"])
+            .unwrap_err()
+            .to_string()
+            .contains("invalid usize value \"--help\"")
+    );
+    assert!(
+        run(&["options", "--labels", "--help", "--bogus"])
+            .unwrap_err()
+            .to_string()
+            .contains("unknown argument --bogus")
+    );
+    assert!(
+        run(&["collect_files", "--recursive", "--help", "--bogus"])
+            .unwrap()
+            .starts_with("Usage: collect_files")
+    );
+    assert!(
+        registry()
+            .help(Some("gret"))
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("did you mean \"greet\"?")
+    );
+
+    let mut context = registry().context(".");
+    assert_eq!(
+        context.call("add", &["--help"]).unwrap_err().to_string(),
+        "add: help is only available from the command line"
     );
 }

@@ -457,10 +457,17 @@ fn parameter(
     if let Some(help) = settings.help {
         descriptor = quote!(#descriptor.help(#help));
     }
+    let positional = settings.positional || (!named && required_scalar);
+    if !positional && name == "help" {
+        return Err(syn::Error::new_spanned(
+            declared,
+            "--help shows a task's help, so a named option cannot be called help",
+        ));
+    }
     Ok(ParsedParameter {
         descriptors: quote!([#descriptor]),
         value,
-        positional: settings.positional || (!named && required_scalar),
+        positional,
         variadic: settings.positional,
     })
 }
