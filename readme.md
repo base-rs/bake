@@ -213,6 +213,12 @@ Prepare a release with `cargo bake cargo:release:patch` (or `minor`, `major`, or
 
 See [releases.md](releases.md) for the full release history.
 
+### v0.22.0
+
+- Recommend open-ended minimum requirements, such as `bake = ">=0.20"`, for task libraries and task binaries, instead of `bake = "0"`: a requirement that excludes the `bake` a task binary selects makes Cargo link a second `bake`, whose tasks are not discovered.
+- Add option groups: `#[derive(bake::Options)]` on a struct makes its fields named options, and `#[bake(flatten)] target: Target` adds them to a task, so tasks that share options declare their names, defaults, and help once. Fields take the same options as task parameters, except `positional`, `context`, and `input`, and a group can flatten another. A name used twice in one task is reported when the task is registered.
+- Name the task in errors about its parameters, such as `task "measure": duplicate parameter "package"`, which reported only the parameter.
+
 ### v0.21.0
 
 - Keep the sources of task errors. A task error that implements `std::error::Error + Send + Sync` is no longer flattened to its message: a failed task reports each cause (`task: error: cause`), and `source()` returns the task's error. `bake::Error` keeps the error it wraps in its `From` conversions and gains `Error::with_source`. Errors that only implement `Display` are reported by their message, as before.
@@ -223,10 +229,6 @@ See [releases.md](releases.md) for the full release history.
 
 - Show parameter types without module paths in task help and argument errors, such as `String` instead of `alloc::string::String`.
 - Declare Rust 1.88 as the minimum supported version of `bake` and `bake-macros` in `rust-version`, for the let-chains in `bake-macros`, and check it in CI.
-
-### v0.20.1
-
-- Update project tooling, repository links, and task-library guidance for the `base-rs` organization and `base-project`.
 
 <!-- bake-readme:releases:end -->
 
