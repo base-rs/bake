@@ -116,7 +116,7 @@ impl fmt::Display for Help {
 
 /// List the tasks, with the first paragraph of each one's documentation.
 ///
-/// With `--json` or `output:json`, the result is every task's name,
+/// Ending the chain with `:: output:json` writes every task's name,
 /// description, and parameters.
 #[crate::task(builtin)]
 pub(crate) fn list(context: &mut Context) -> Result<Listing> {
@@ -129,7 +129,7 @@ pub(crate) fn list(context: &mut Context) -> Result<Listing> {
 
 /// Show a task's documentation, usage, arguments, and options.
 ///
-/// With `--json` or `output:json`, the result is the task's name,
+/// Ending the chain with `:: output:json` writes the task's name,
 /// description, and parameters.
 #[crate::task(builtin)]
 pub(crate) fn help(context: &mut Context, task: String) -> Result<Help> {

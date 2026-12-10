@@ -651,15 +651,24 @@ fn failure_stops_a_chain() {
 
 #[test]
 fn json_and_silent_unit_output() {
-    assert_eq!(run(&["--json", "greet", "Sam"]).unwrap(), "\"Sam.\"\n");
+    assert_eq!(
+        run(&["greet", "Sam", "::", "output:json"]).unwrap(),
+        "\"Sam.\"\n"
+    );
     assert_eq!(run(&["remember", "1"]).unwrap(), "");
-    assert_eq!(run(&["--json", "remember", "1"]).unwrap(), "null\n");
+    assert_eq!(
+        run(&["remember", "1", "::", "output:json"]).unwrap(),
+        "null\n"
+    );
 }
 
 #[test]
 fn default_output_task_formats_text_json_and_ndjson() {
     assert_eq!(run(&["greet", "Sam"]).unwrap(), "Sam.\n");
-    assert_eq!(run(&["--json", "greet", "Sam"]).unwrap(), "\"Sam.\"\n");
+    assert_eq!(
+        run(&["greet", "Sam", "::", "output:json"]).unwrap(),
+        "\"Sam.\"\n"
+    );
     assert_eq!(
         run(&["values", "output", "--format", "json"]).unwrap(),
         "[\n  3,\n  5,\n  8\n]\n"
@@ -1059,7 +1068,10 @@ fn help_is_available_anywhere_in_a_tasks_arguments() {
 
 #[test]
 fn parameters_may_share_their_task_functions_name() {
-    assert_eq!(run(&["--json", "count", "3"]).unwrap(), "[\n  3,\n  4\n]\n");
+    assert_eq!(
+        run(&["count", "3", "::", "output:json"]).unwrap(),
+        "[\n  3,\n  4\n]\n"
+    );
     assert_eq!(run(&["full", "--depth", "5"]).unwrap(), "5\n");
     assert_eq!(count(1, 9).unwrap(), vec![1, 9]);
     assert_eq!(full(Full { depth: 2 }).unwrap(), 2);
@@ -1095,40 +1107,11 @@ fn output_shorthands_select_their_format() {
         run(&["values", "output:text"]).unwrap(),
         "[\n  3,\n  5,\n  8\n]\n"
     );
-    // `--json` ends the chain with `output:json`, after any output task.
-    assert_eq!(
-        run(&["--json", "greet", "Sam", "output:text"]).unwrap(),
-        "Sam.\n\"Sam.\"\n"
-    );
-    assert_eq!(run(&["--json", "greet", "Sam", "null"]).unwrap(), "");
-    // A chain already ending with `output:json` on stdout is written once.
-    assert_eq!(
-        run(&["--json", "greet", "Sam", "output:json"]).unwrap(),
-        "\"Sam.\"\n"
-    );
-    let directory = tempfile::tempdir().unwrap();
-    let written = registry()
-        .run_arguments(
-            directory.path(),
-            &[
-                "--json",
-                "greet",
-                "Sam",
-                "output:json",
-                "--file",
-                "greeting.json",
-            ]
-            .map(String::from),
-        )
-        .unwrap();
-    assert_eq!(written, "\"Sam.\"\n");
-    assert_eq!(
-        std::fs::read_to_string(directory.path().join("greeting.json")).unwrap(),
-        "\"Sam.\"\n"
-    );
-    assert_eq!(
-        run(&["--json", "greet", "Sam", "output", "--format", "text"]).unwrap(),
-        "Sam.\n\"Sam.\"\n"
+    // `--json` has been removed in favour of ending the chain with `output:json`.
+    let removed = run(&["--json", "greet", "Sam"]).unwrap_err().to_string();
+    assert!(
+        removed.contains("end the chain with `:: output:json`"),
+        "{removed}"
     );
     assert_eq!(
         run(&["greet", "Sam", "output:text", "output:json"]).unwrap(),
@@ -1160,7 +1143,7 @@ fn display_results_have_a_text_form() {
     assert_eq!(run(&["summary"]).unwrap(), "3 packages\n");
     assert_eq!(run(&["summary", "output:text"]).unwrap(), "3 packages\n");
     assert_eq!(
-        run(&["--json", "summary"]).unwrap(),
+        run(&["summary", "::", "output:json"]).unwrap(),
         "{\n  \"packages\": 3\n}\n"
     );
     assert_eq!(
@@ -1192,7 +1175,8 @@ fn list_and_help_are_tasks_whose_data_describes_each_task() {
     assert_eq!(run(&["list"]).unwrap(), run(&["--list"]).unwrap());
     assert_eq!(run(&[]).unwrap(), run(&["list", "output:text"]).unwrap());
 
-    let listing: Value = serde_json::from_str(&run(&["--json", "--list"]).unwrap()).unwrap();
+    let listing: Value =
+        serde_json::from_str(&run(&["list", "::", "output:json"]).unwrap()).unwrap();
     assert_eq!(
         listing,
         serde_json::from_str::<Value>(&run(&["list", "output:json"]).unwrap()).unwrap()
@@ -1212,7 +1196,7 @@ fn list_and_help_are_tasks_whose_data_describes_each_task() {
     assert_eq!(greet["parameters"][2]["type"], "usize");
 
     let measure: Value =
-        serde_json::from_str(&run(&["--json", "measure", "--help"]).unwrap()).unwrap();
+        serde_json::from_str(&run(&["help", "measure", "::", "output:json"]).unwrap()).unwrap();
     assert_eq!(measure["name"], "measure");
     assert_eq!(measure["summary"], "Measure a target.");
     let package = &measure["parameters"][1];
@@ -1274,13 +1258,15 @@ fn help_lists_the_values_of_parameters_with_choices() {
             .contains("--format <text|json|ndjson>")
     );
 
-    let build: Value = serde_json::from_str(&run(&["--json", "help", "build"]).unwrap()).unwrap();
+    let build: Value =
+        serde_json::from_str(&run(&["help", "build", "::", "output:json"]).unwrap()).unwrap();
     assert_eq!(
         build["parameters"][0]["choices"],
         serde_json::json!(["debug", "release-with-debug"])
     );
     assert_eq!(build["parameters"][0]["type"], "BuildProfile");
-    let greet: Value = serde_json::from_str(&run(&["--json", "help", "greet"]).unwrap()).unwrap();
+    let greet: Value =
+        serde_json::from_str(&run(&["help", "greet", "::", "output:json"]).unwrap()).unwrap();
     assert_eq!(greet["parameters"][0]["choices"], Value::Null);
 }
 
@@ -1291,7 +1277,7 @@ fn streamed_results_are_written_item_by_item() {
         {"index": 1, "name": "row 1"}
     ]);
     assert_eq!(
-        run(&["--json", "rows", "2"]).unwrap(),
+        run(&["rows", "2", "::", "output:json"]).unwrap(),
         format!("{}\n", serde_json::to_string_pretty(&collected).unwrap())
     );
     assert_eq!(run(&["rows", "0", "output:json"]).unwrap(), "[]\n");

@@ -78,8 +78,15 @@ fn reports_task_errors_and_handles_help() {
 }
 
 #[test]
-fn json_mode_reports_errors_and_results_as_json() {
-    let output = run(&["--json", "add", "9223372036854775807", "1"]);
+fn reports_errors_and_results_as_json_on_request() {
+    // `CONSOLE_OUTPUT=json` asks for JSON diagnostics, including the error.
+    let output = Command::new(env!("CARGO_BIN_EXE_bake-rust-tasks"))
+        .args(["add", "9223372036854775807", "1"])
+        .current_dir(root())
+        .env("BAKE_PROJECT_ROOT", root())
+        .env("CONSOLE_OUTPUT", "json")
+        .output()
+        .unwrap();
     assert!(!output.status.success());
     let error: serde_json::Value = serde_json::from_slice(output.stderr.trim_ascii()).unwrap();
     assert_eq!(error["fields"]["message"], "Task failed");
@@ -97,7 +104,10 @@ fn json_mode_reports_errors_and_results_as_json() {
         .unwrap();
     assert!(String::from_utf8_lossy(&output.stderr).contains("addition overflow"));
 
-    assert_eq!(stdout(run(&["--json", "add", "20", "22"])), "42\n");
+    assert_eq!(
+        stdout(run(&["add", "20", "22", "::", "output:json"])),
+        "42\n"
+    );
 }
 
 #[test]
