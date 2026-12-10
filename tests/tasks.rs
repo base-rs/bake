@@ -243,6 +243,21 @@ fn full(#[bake(flatten)] full: Full) -> Result<usize> {
     Ok(full.depth)
 }
 
+/// A build profile: one of a fixed set of names.
+#[derive(bake::Choices, Debug)]
+enum BuildProfile {
+    Debug,
+    ReleaseWithDebug,
+}
+
+#[bake::task]
+fn build(
+    profile: BuildProfile,
+    #[bake(default = BuildProfile::Debug)] fallback: BuildProfile,
+) -> Result<String> {
+    Ok(format!("{profile} {fallback:?}"))
+}
+
 /// A summary whose text form differs from its data.
 #[derive(serde::Serialize)]
 struct Summary {
@@ -294,6 +309,7 @@ fn registry() -> Registry {
         values_task(),
         measure_task(),
         summary_task(),
+        build_task(),
         summary_data_task(),
         count_task(),
         full_task(),
@@ -1201,4 +1217,41 @@ fn list_and_help_are_tasks_whose_data_describes_each_task() {
             .unwrap()
             .contains("Usage: help <task>")
     );
+}
+
+#[test]
+fn help_lists_the_values_of_parameters_with_choices() {
+    assert_eq!(
+        run(&["build", "release-with-debug"]).unwrap(),
+        "release-with-debug Debug\n"
+    );
+    let error = run(&["build", "fast"]).unwrap_err().to_string();
+    assert!(
+        error.contains("unknown value \"fast\"; use debug, or release-with-debug"),
+        "{error}"
+    );
+    let help = run(&["build", "--help"]).unwrap();
+    assert!(
+        help.contains("<profile: debug|release-with-debug>"),
+        "{help}"
+    );
+    assert!(
+        help.contains("--fallback <debug|release-with-debug>"),
+        "{help}"
+    );
+    assert!(help.contains("[default: BuildProfile::Debug]"), "{help}");
+    assert!(
+        run(&["output", "--help"])
+            .unwrap()
+            .contains("--format <text|json|ndjson>")
+    );
+
+    let build: Value = serde_json::from_str(&run(&["--json", "help", "build"]).unwrap()).unwrap();
+    assert_eq!(
+        build["parameters"][0]["choices"],
+        serde_json::json!(["debug", "release-with-debug"])
+    );
+    assert_eq!(build["parameters"][0]["type"], "BuildProfile");
+    let greet: Value = serde_json::from_str(&run(&["--json", "help", "greet"]).unwrap()).unwrap();
+    assert_eq!(greet["parameters"][0]["choices"], Value::Null);
 }

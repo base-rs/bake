@@ -11,7 +11,7 @@ cargo bake --json --list
 cargo bake --json TASK --help
 ```
 
-The listing is an array of tasks, each with its `name`, `summary`, `description`, and `parameters`. Each parameter has its `name`, its command-line `option` (`null` for a positional argument), `type`, `positional`, `required`, `repeated`, `flag`, its `default` as written on the command line (the Rust expression, for a default that is not a string literal), and `help`. Prefer this to parsing help text, whose layout may change.
+The listing is an array of tasks, each with its `name`, `summary`, `description`, and `parameters`. Each parameter has its `name`, its command-line `option` (`null` for a positional argument), `type`, `positional`, `required`, `repeated`, `flag`, its `default` as written on the command line (the Rust expression, for a default that is not a string literal), its `choices` when it takes one of a fixed set of names, and `help`. Prefer this to parsing help text, whose layout may change.
 
 Read a task's first sentence before running it. A task that acts outside the checkout, by pushing, opening pull requests, publishing, or changing repository settings, says so there. Where checking first is worthwhile, it offers a preview: a `--dry` option that reports what it would do, or a separate `:plan` task. See [Make side effects visible](task-libraries.md#make-side-effects-visible).
 

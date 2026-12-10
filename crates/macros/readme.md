@@ -10,6 +10,8 @@ Use `name = "namespace:task"` to override the entire command name. A short expli
 
 Use `#[bake::task(output)]` when a task handles its own user-facing output. Use `#[bake(input)] input: bake::Value` to receive the result from the preceding task.
 
+`#[derive(bake::Choices)]` implements `bake::Choices`, `FromStr`, and `Display` for an enum whose variants have no fields, so help lists its values.
+
 `#[derive(bake::Options)]` implements `bake::Options` for a struct with named fields, whose fields become named options of every task that adds the struct with `#[bake(flatten)]`. Fields take the same options as task parameters, except `positional`, `context`, and `input`.
 
 Tasks accept owned FromStr arguments and an optional context reference. They return a Result with a serializable successful value and a displayable error. The macro rejects async, unsafe, foreign, generic, variadic, and receiver-based signatures.

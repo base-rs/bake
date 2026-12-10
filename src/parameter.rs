@@ -16,6 +16,8 @@ pub struct Parameter {
     /// A `bool`: a named flag without a value means `true`.
     pub(crate) flag: bool,
     pub(crate) default: Option<String>,
+    /// The names a value can take, when its type has a fixed set.
+    pub(crate) choices: Vec<String>,
     pub(crate) description: String,
     pub(crate) validate: fn(&str) -> Result<()>,
 }
@@ -34,6 +36,7 @@ impl Parameter {
             repeated: false,
             flag: std::any::type_name::<Value>() == "bool",
             default: None,
+            choices: Vec::new(),
             description: String::new(),
             validate: |value| parse::<Value>(value).map(|_| ()),
         }
@@ -63,6 +66,12 @@ impl Parameter {
         self.default = Some(value.into());
         self.required = false;
         self.positional = false;
+        self
+    }
+    /// The names a value can take, shown in help in place of the type. The
+    /// task attribute sets them for types that implement [`crate::Choices`].
+    pub fn choices(mut self, choices: &[&str]) -> Self {
+        self.choices = choices.iter().map(|choice| (*choice).to_owned()).collect();
         self
     }
     pub fn help(mut self, description: impl Into<String>) -> Self {

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Show the values of parameters that take one of a fixed set of names in help, as in `--format <text|json|ndjson>`, and as `choices` in the task listing. Derive `bake::Choices` for an enum whose variants have no fields to get its `FromStr` and `Display` with kebab-case names, or implement the trait by hand.
 - Use the first paragraph of an option group field's documentation comment as its help, unless `#[bake(help = "...")]` gives other text.
 - Recommend how task libraries make side effects visible: tasks that act outside the checkout say so in their first sentence, log each side effect with `tracing`, and offer a `--dry` option or a `:plan` task when someone would want to check first.
 - Add [Running Bake Tasks](context/running-tasks.md), installed with the other context, which tells scripts and coding agents to use `--json` for data and how to read errors, and recommend that tasks say how to fix what they report and return the next step when they leave work for someone else.
