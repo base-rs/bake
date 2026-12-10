@@ -80,7 +80,19 @@ impl Registry {
             if registration.builtin {
                 continue;
             }
-            registry.register((registration.factory)())?;
+            let task = (registration.factory)();
+            // A project's own `list`, `help`, or `output` replaces the
+            // built-in; any other duplicate name is an error.
+            if registry
+                .tasks
+                .get(&task.name)
+                .is_some_and(|task| task.builtin)
+            {
+                let name = task.name.clone();
+                registry.replace(&name, task)?;
+            } else {
+                registry.register(task)?;
+            }
         }
         Ok(registry)
     }
@@ -652,6 +664,37 @@ mod tests {
             builtin: false,
         }];
         assert!(Registry::discover_from(&INVALID_REGISTRATIONS).is_err());
+
+        // A discovered task may replace a built-in, but only once.
+        fn list() -> Task {
+            Task::new("list", "A project listing.", vec![], handler)
+        }
+        let replacing = [TaskRegistration {
+            factory: list,
+            builtin: false,
+        }];
+        let registry = Registry::discover_from(&replacing).unwrap();
+        assert_eq!(registry.tasks["list"].description(), "A project listing.");
+        assert!(!registry.tasks["list"].builtin);
+        let twice = [
+            TaskRegistration {
+                factory: list,
+                builtin: false,
+            },
+            TaskRegistration {
+                factory: list,
+                builtin: false,
+            },
+        ];
+        assert!(Registry::discover_from(&twice).is_err());
+        fn invalid_list() -> Task {
+            task("list", vec![crate::Parameter::new::<String>("bad-name")])
+        }
+        let invalid = [TaskRegistration {
+            factory: invalid_list,
+            builtin: false,
+        }];
+        assert!(Registry::discover_from(&invalid).is_err());
         let duplicate_registrations = [
             TaskRegistration {
                 factory: inspection_task,

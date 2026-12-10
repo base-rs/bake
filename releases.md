@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Add the built-in `list` and `help` tasks, which `--list` and `TASK --help` now run. Their text forms are the task list and task help as before, and their data describes each task: its name, summary, description, and parameters, with each parameter's type, command-line option, default, and help. `cargo bake --json --list` and `cargo bake help greet output:json` give it to scripts and agents. A project task named `list` or `help` must replace the built-in with `Registry::replace`, as for `output`.
+- Let a project task named like a built-in, `list`, `help`, `output`, or `null`, replace the built-in when tasks are discovered, as `Registry::replace` does, rather than failing discovery with a duplicate task.
+- Add the built-in `list` and `help` tasks, which `--list` and `TASK --help` now run. Their text forms are the task list and task help as before, and their data describes each task: its name, summary, description, and parameters, with each parameter's type, command-line option, default, and help. `cargo bake --json --list` and `cargo bake help greet output:json` give it to scripts and agents. A project task named `list` or `help` replaces the built-in.
 - Give results a text form: when a task's result type implements `Display`, and is not `bake::Value`, the `text` format, the default, prints its `Display` output, while `--json` and `output:json` still give its data. Strings and numbers print as before. Output tasks pass the text form on, and `Context::previous_text()` exposes it to custom output tasks.
 - Add the built-in tasks `output:text`, `output:json`, and `output:ndjson`, shorthands for `output --format ...` that also accept `--file`, so a chain reads `cargo bake values output:ndjson`.
 - Rename the default output format from `raw` to `text`, including the Rust variant: `OutputFormat::Raw` is now `OutputFormat::Text`, which breaks code that names it. `--format raw` is still accepted.
