@@ -240,6 +240,29 @@ fn full(#[bake(flatten)] full: Full) -> Result<usize> {
     Ok(full.depth)
 }
 
+/// A summary whose text form differs from its data.
+#[derive(serde::Serialize)]
+struct Summary {
+    packages: usize,
+}
+
+impl std::fmt::Display for Summary {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{} packages", self.packages)
+    }
+}
+
+#[bake::task]
+fn summary(#[bake(default = 3)] packages: usize) -> Result<Summary> {
+    Ok(Summary { packages })
+}
+
+/// Return the data of a summary computed by a nested call.
+#[bake::task]
+fn summary_data(context: &mut Context) -> Result<Value> {
+    context.call("summary", &[])
+}
+
 #[bake::task(name = "output", output)]
 fn custom_output(context: &mut Context, #[bake(input)] input: Value) -> Result<Value> {
     context.write_output(&format!("handled: {input}\n"));
@@ -267,6 +290,8 @@ fn registry() -> Registry {
         type_task(),
         values_task(),
         measure_task(),
+        summary_task(),
+        summary_data_task(),
         count_task(),
         full_task(),
         collect_target_task(),
@@ -1049,4 +1074,36 @@ fn output_shorthands_select_their_format() {
     for name in ["output:text", "output:json", "output:ndjson"] {
         assert!(listing.contains(name), "{name} missing from:\n{listing}");
     }
+}
+
+#[test]
+fn display_results_have_a_text_form() {
+    assert_eq!(run(&["summary"]).unwrap(), "3 packages\n");
+    assert_eq!(run(&["summary", "output:text"]).unwrap(), "3 packages\n");
+    assert_eq!(
+        run(&["--json", "summary"]).unwrap(),
+        "{\n  \"packages\": 3\n}\n"
+    );
+    assert_eq!(
+        run(&["summary", "output:json"]).unwrap(),
+        "{\n  \"packages\": 3\n}\n"
+    );
+    // Output tasks pass the text form on with their input.
+    assert_eq!(
+        run(&["summary", "--packages", "2", "output:json", "output:text"]).unwrap(),
+        "{\n  \"packages\": 2\n}\n2 packages\n"
+    );
+    // A task's own result decides, not one from a task it called.
+    assert_eq!(run(&["summary_data"]).unwrap(), "{\n  \"packages\": 3\n}\n");
+    // A following task's result replaces the text form.
+    assert_eq!(
+        run(&["summary", "values"]).unwrap(),
+        "[\n  3,\n  5,\n  8\n]\n"
+    );
+
+    let mut context = registry().context(".");
+    context.call("summary", &[]).unwrap();
+    assert_eq!(context.previous_text(), Some("3 packages"));
+    context.call("values", &[]).unwrap();
+    assert_eq!(context.previous_text(), None);
 }
