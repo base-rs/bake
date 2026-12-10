@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report errors with a summary, the failing task, and its kind as fields: `task` for an unknown task, `argument` for an invalid command line, and `failure` for a task that returned an error. The error's message and causes no longer repeat the task name.
+- Make a leading `--json` mean that the whole command speaks JSON: errors are reported as newline-delimited JSON on stderr, and the chain ends with `output:json`. It no longer changes the format of an explicit output task, so `--json report output:text --file report.txt` writes text to the file and JSON to stdout. A chain ending with `null` still writes nothing.
 - Let a project task named like a built-in, `list`, `help`, `output`, or `null`, replace the built-in when tasks are discovered, as `Registry::replace` does, rather than failing discovery with a duplicate task.
 - Add the built-in `list` and `help` tasks, which `--list` and `TASK --help` now run. Their text forms are the task list and task help as before, and their data describes each task: its name, summary, description, and parameters, with each parameter's type, command-line option, default, and help. `cargo bake --json --list` and `cargo bake help greet output:json` give it to scripts and agents. A project task named `list` or `help` replaces the built-in.
 - Give results a text form: when a task's result type implements `Display`, and is not `bake::Value`, the `text` format, the default, prints its `Display` output, while `--json` and `output:json` still give its data. Strings and numbers print as before. Output tasks pass the text form on, and `Context::previous_text()` exposes it to custom output tasks.

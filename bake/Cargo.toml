@@ -9,4 +9,5 @@ base-project = ">=0.1.8"
 bake = { path = ".." }
 
 [dev-dependencies]
+serde_json.workspace = true
 tempfile.workspace = true

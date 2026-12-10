@@ -2,7 +2,8 @@
 // Copyright, 2026, by Samuel Williams.
 
 use crate::arguments::{Extracted, requests_help};
-use crate::{Arguments, Context, Error, OutputFormat, Result, Task, output};
+use crate::error::Kind;
+use crate::{Arguments, Context, Error, Result, Task, output};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -167,7 +168,8 @@ impl Registry {
         let mut position = 0;
         while let Some(name) = tokens.get(position) {
             if name == "::" {
-                return Err(Error::new("expected a task name, found a chain separator"));
+                return Err(Error::new("expected a task name, found a chain separator")
+                    .with_kind(Kind::Argument, None));
             }
             let task = self.task(name)?;
             let rest = &tokens[position + 1..];
@@ -178,7 +180,10 @@ impl Registry {
                 Err(_) if requests_help(&task.parameters, rest) => {
                     return Ok(Plan::Help(name.clone()));
                 }
-                Err(error) => return Err(Error::new(format!("{name}: {error}"))),
+                Err(error) => {
+                    return Err(Error::with_source(name.clone(), error.into_source())
+                        .with_kind(Kind::Argument, Some(name)));
+                }
             };
             invocations.push(Invocation {
                 name: name.clone(),
@@ -188,7 +193,9 @@ impl Registry {
             if tokens.get(position).is_some_and(|token| token == "::") {
                 position += 1;
                 if position == tokens.len() {
-                    return Err(Error::new("expected a task after ::"));
+                    return Err(
+                        Error::new("expected a task after ::").with_kind(Kind::Argument, None)
+                    );
                 }
             }
         }
@@ -209,6 +216,7 @@ impl Registry {
                 Some(suggestion) => format!("unknown task {name:?}; did you mean {suggestion:?}?"),
                 None => format!("unknown task {name:?}; use --list to see available tasks"),
             })
+            .with_kind(Kind::Task, Some(name))
         })
     }
 
@@ -250,10 +258,9 @@ impl Registry {
     }
 
     fn run_arguments_from(self, root: PathBuf, tokens: &[String]) -> Result<String> {
-        let (format, tokens) = if tokens.first().is_some_and(|token| token == "--json") {
-            (Some(OutputFormat::Json), &tokens[1..])
-        } else {
-            (None, tokens)
+        let (json, tokens) = match tokens.split_first() {
+            Some((flag, tokens)) if flag == "--json" => (true, tokens),
+            _ => (false, tokens),
         };
         // The `--list` and `TASK --help` shortcuts run the `list` and `help`
         // tasks, so their results are written like any other.
@@ -272,18 +279,28 @@ impl Registry {
                 Plan::Help(_) => unreachable!("a task name is not a help flag"),
             },
         };
-        let final_task_handles_output = invocations
-            .last()
-            .and_then(|invocation| self.tasks.get(&invocation.name))
-            .is_some_and(Task::produces_output);
+        let final_task = invocations.last().map(|invocation| invocation.name.clone());
+        // `output:json` already writing to stdout needs no second copy.
+        let ends_with_json = invocations.last().is_some_and(|invocation| {
+            invocation.name == "output:json" && !invocation.arguments.contains("file")
+        });
+        // `--json` ends every chain with `output:json`, since output tasks
+        // return their input, except one ending with `null`. Otherwise the
+        // default `output` task writes a result no output task has handled.
+        let output = match final_task.as_deref() {
+            Some("null") => None,
+            _ if ends_with_json => None,
+            _ if json => Some("output:json"),
+            Some(name) if self.tasks.get(name).is_some_and(Task::produces_output) => None,
+            _ => Some("output"),
+        };
         let mut context = self.context(root);
-        context.set_default_format(format);
         for invocation in invocations {
             context.invoke(invocation)?;
         }
-        if !final_task_handles_output {
+        if let Some(name) = output {
             context.invoke(Invocation {
-                name: "output".into(),
+                name: name.into(),
                 arguments: Arguments::default(),
             })?;
         }
@@ -310,7 +327,7 @@ impl Default for Registry {
 fn task_argument(token: OsString) -> Result<String> {
     token
         .into_string()
-        .map_err(|_| Error::new("task arguments must be UTF-8"))
+        .map_err(|_| Error::new("task arguments must be UTF-8").with_kind(Kind::Argument, None))
 }
 
 fn validate_task(task: &Task) -> Result<()> {
@@ -636,7 +653,8 @@ mod tests {
             OsString::from_wide(&[0xd800])
         };
 
-        assert!(task_argument(invalid.clone()).is_err());
+        let error = task_argument(invalid.clone()).unwrap_err();
+        assert_eq!(error.report().kind, Some("argument"));
         assert!(
             Registry::new()
                 .run_with_process_environment(
@@ -737,5 +755,46 @@ mod tests {
             root_from_environment(Some("project".into()), std::env::current_dir).unwrap(),
             PathBuf::from("project")
         );
+    }
+
+    #[test]
+    fn classifies_command_line_and_task_errors() {
+        let mut registry = Registry::new();
+        registry.register(inspection_task()).unwrap();
+        registry
+            .register(Task::new("failing", "Fail.", vec![], failing_handler))
+            .unwrap();
+        let planned = |tokens: &[&str]| {
+            let tokens: Vec<String> = tokens.iter().map(|token| (*token).to_owned()).collect();
+            let error = registry.plan(&tokens).err().unwrap();
+            let report = error.report();
+            (report.kind, report.task, error.to_string())
+        };
+        assert_eq!(
+            planned(&["inspct"]),
+            (
+                Some("task"),
+                Some("inspct".into()),
+                "unknown task \"inspct\"; did you mean \"inspect\"?".into()
+            )
+        );
+        assert_eq!(
+            planned(&["inspect"]),
+            (
+                Some("argument"),
+                Some("inspect".into()),
+                "inspect: missing argument \"name\"".into()
+            )
+        );
+        assert_eq!(planned(&["::"]).0, Some("argument"));
+        assert_eq!(planned(&["inspect", "Sam", "::"]).0, Some("argument"));
+
+        let error = registry
+            .run_arguments(PathBuf::from("."), &["failing".into()])
+            .unwrap_err();
+        let report = error.report();
+        assert_eq!(report.kind, Some("failure"));
+        assert_eq!(report.task.as_deref(), Some("failing"));
+        assert_eq!(report.chain.to_string(), "output failure");
     }
 }

@@ -1,7 +1,7 @@
 // Released under the MIT License.
 // Copyright, 2026, by Samuel Williams.
 
-use crate::OutputFormat;
+use crate::error::Kind;
 use crate::registry::{Invocation, Plan};
 use crate::{Error, Registry, Result, Value};
 use std::any::{Any, TypeId};
@@ -25,7 +25,6 @@ pub struct Context {
     state: HashMap<TypeId, Box<dyn Any>>,
     depth: usize,
     terminal_output: String,
-    default_format: Option<OutputFormat>,
 }
 
 impl Context {
@@ -39,7 +38,6 @@ impl Context {
             state: HashMap::new(),
             depth: 0,
             terminal_output: String::new(),
-            default_format: None,
         }
     }
     pub(crate) fn registry(&self) -> &Registry {
@@ -66,12 +64,6 @@ impl Context {
     }
     pub(crate) fn take_output(&mut self) -> String {
         std::mem::take(&mut self.terminal_output)
-    }
-    pub(crate) fn set_default_format(&mut self, format: Option<OutputFormat>) {
-        self.default_format = format;
-    }
-    pub(crate) fn default_format(&self) -> Option<OutputFormat> {
-        self.default_format
     }
     pub fn insert<State: Any>(&mut self, state: State) {
         self.state.insert(TypeId::of::<State>(), Box::new(state));
@@ -144,8 +136,10 @@ impl Context {
             _ => None,
         };
         self.depth -= 1;
-        let result = result
-            .map_err(|error| Error::with_source(invocation.name.clone(), error.into_source()))?;
+        let result = result.map_err(|error| {
+            Error::with_source(invocation.name.clone(), error.into_source())
+                .with_kind(Kind::Failure, Some(&invocation.name))
+        })?;
         // Output tasks return their input, so its text form still applies.
         if !handles_output {
             self.previous_text = text;
@@ -170,8 +164,6 @@ mod tests {
         let mut context = Registry::new().context("project");
         assert_eq!(context.root(), Path::new("project"));
         assert_eq!(context.previous(), &Value::Null);
-        context.set_default_format(Some(OutputFormat::Json));
-        assert_eq!(context.default_format(), Some(OutputFormat::Json));
         assert!(context.get::<usize>().is_none());
         assert!(context.get_mut::<usize>().is_none());
 

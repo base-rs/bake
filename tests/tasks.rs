@@ -1047,9 +1047,40 @@ fn output_shorthands_select_their_format() {
         run(&["values", "output:text"]).unwrap(),
         "[\n  3,\n  5,\n  8\n]\n"
     );
+    // `--json` ends the chain with `output:json`, after any output task.
     assert_eq!(
         run(&["--json", "greet", "Sam", "output:text"]).unwrap(),
-        "Sam.\n"
+        "Sam.\n\"Sam.\"\n"
+    );
+    assert_eq!(run(&["--json", "greet", "Sam", "null"]).unwrap(), "");
+    // A chain already ending with `output:json` on stdout is written once.
+    assert_eq!(
+        run(&["--json", "greet", "Sam", "output:json"]).unwrap(),
+        "\"Sam.\"\n"
+    );
+    let directory = tempfile::tempdir().unwrap();
+    let written = registry()
+        .run_arguments(
+            directory.path(),
+            &[
+                "--json",
+                "greet",
+                "Sam",
+                "output:json",
+                "--file",
+                "greeting.json",
+            ]
+            .map(String::from),
+        )
+        .unwrap();
+    assert_eq!(written, "\"Sam.\"\n");
+    assert_eq!(
+        std::fs::read_to_string(directory.path().join("greeting.json")).unwrap(),
+        "\"Sam.\"\n"
+    );
+    assert_eq!(
+        run(&["--json", "greet", "Sam", "output", "--format", "text"]).unwrap(),
+        "Sam.\n\"Sam.\"\n"
     );
     assert_eq!(
         run(&["greet", "Sam", "output:text", "output:json"]).unwrap(),

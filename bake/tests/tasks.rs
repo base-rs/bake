@@ -78,6 +78,29 @@ fn reports_task_errors_and_handles_help() {
 }
 
 #[test]
+fn json_mode_reports_errors_and_results_as_json() {
+    let output = run(&["--json", "add", "9223372036854775807", "1"]);
+    assert!(!output.status.success());
+    let error: serde_json::Value = serde_json::from_slice(output.stderr.trim_ascii()).unwrap();
+    assert_eq!(error["fields"]["message"], "Task failed");
+    assert_eq!(error["fields"]["task"], "add");
+    assert_eq!(error["fields"]["kind"], "failure");
+    assert_eq!(error["fields"]["error"]["message"], "addition overflow");
+
+    // An error is reported even when `RUST_LOG` hides every diagnostic.
+    let output = Command::new(env!("CARGO_BIN_EXE_bake-rust-tasks"))
+        .args(["add", "9223372036854775807", "1"])
+        .current_dir(root())
+        .env("BAKE_PROJECT_ROOT", root())
+        .env("RUST_LOG", "off")
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&output.stderr).contains("addition overflow"));
+
+    assert_eq!(stdout(run(&["--json", "add", "20", "22"])), "42\n");
+}
+
+#[test]
 fn default_registry_exposes_the_builtin_tasks() {
     let registry = bake::Registry::default();
     let names: Vec<_> = registry.tasks().map(bake::Task::name).collect();
