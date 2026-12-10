@@ -157,6 +157,9 @@ struct Target {
     package: String,
     #[bake(help = "Cases to measure; repeat for more than one.")]
     cases: Vec<String>,
+    /// Where to write the measurement.
+    ///
+    /// Further detail stays in the Rust documentation.
     output: Option<PathBuf>,
     #[bake(default = false)]
     verbose: bool,
@@ -860,6 +863,7 @@ fn option_group_options_are_listed_in_task_help() {
         "--verbose [<bool>]",
         "--profile <String>",
         "Build profile to measure. [required]",
+        "--output <PathBuf>   Where to write the measurement.",
         "--samples <usize>",
     ] {
         assert!(

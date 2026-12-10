@@ -38,6 +38,54 @@ struct ParameterOptions {
     help: Option<LitStr>,
 }
 
+/// The lines of an item's documentation comments, trimmed.
+fn documentation(attributes: &[Attribute]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for attribute in attributes {
+        if attribute.path().is_ident("doc")
+            && let syn::Meta::NameValue(value) = &attribute.meta
+            && let Expr::Lit(value) = &value.value
+            && let syn::Lit::Str(value) = &value.lit
+        {
+            lines.push(value.value().trim().to_owned());
+        }
+    }
+    lines
+}
+
+/// The first paragraph of an item's documentation, on one line, as help.
+fn documentation_help(attributes: &[Attribute]) -> Option<String> {
+    let help = documentation(attributes)
+        .into_iter()
+        .skip_while(String::is_empty)
+        .take_while(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let help = plain_text(&help);
+    (!help.is_empty()).then_some(help)
+}
+
+/// Documentation as plain text for help: `` `code` `` as `code`, and a link
+/// `[text](url)` as its text.
+fn plain_text(markdown: &str) -> String {
+    let mut text = String::new();
+    let mut rest = markdown;
+    while let Some(start) = rest.find('[') {
+        let link = rest[start..]
+            .find("](")
+            .map(|middle| start + middle)
+            .and_then(|middle| rest[middle..].find(')').map(|end| (middle, middle + end)));
+        let Some((middle, end)) = link else {
+            break;
+        };
+        text.push_str(&rest[..start]);
+        text.push_str(&rest[start + 1..middle]);
+        rest = &rest[end + 1..];
+    }
+    text.push_str(rest);
+    text.replace('`', "")
+}
+
 fn options(attributes: &mut Vec<Attribute>) -> syn::Result<ParameterOptions> {
     let mut options = ParameterOptions::default();
     let mut retained = Vec::new();
@@ -155,17 +203,7 @@ fn expand(
         )
     });
     let visibility = &function.vis;
-    let mut documentation = Vec::new();
-    for attribute in &function.attrs {
-        if attribute.path().is_ident("doc")
-            && let syn::Meta::NameValue(value) = &attribute.meta
-            && let Expr::Lit(value) = &value.value
-            && let syn::Lit::Str(value) = &value.lit
-        {
-            documentation.push(value.value().trim().to_owned());
-        }
-    }
-    let documentation = documentation.join("\n");
+    let documentation = documentation(&function.attrs).join("\n");
     let conditional_attributes: Vec<_> = function
         .attrs
         .iter()
@@ -540,7 +578,12 @@ fn expand_options(item: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
             unreachable!("fields of a struct with named fields have names")
         };
         let name = identifier.to_string().trim_start_matches("r#").to_owned();
-        let settings = options(&mut field.attrs.clone())?;
+        let mut settings = options(&mut field.attrs.clone())?;
+        // A field's documentation is its help, unless `help` gives other text.
+        if settings.help.is_none() && !settings.flatten {
+            settings.help = documentation_help(&field.attrs)
+                .map(|help| LitStr::new(&help, proc_macro2::Span::call_site()));
+        }
         let parsed = parameter(
             &name,
             &field.ty,

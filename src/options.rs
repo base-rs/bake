@@ -5,7 +5,7 @@ use crate::{Arguments, Parameter, Result};
 
 /// A group of named options that several tasks share.
 ///
-/// Derive it for a struct with named fields, then add the struct to a task with `#[bake(flatten)]`. Each field becomes one of the task's named options, with the same options and conversions as a task parameter: `#[bake(default = ...)]`, `#[bake(help = "...")]`, `Option` and `Vec` fields, and `bool` flags. A scalar field without a default is a required named option, so give `bool` flags a default such as `false`; fields cannot be positional. A field can itself be another group with `#[bake(flatten)]`.
+/// Derive it for a struct with named fields, then add the struct to a task with `#[bake(flatten)]`. Each field becomes one of the task's named options, with the same options and conversions as a task parameter, and the first paragraph of its documentation comment as its help unless `#[bake(help = "...")]` gives other text: `#[bake(default = ...)]`, `#[bake(help = "...")]`, `Option` and `Vec` fields, and `bool` flags. A scalar field without a default is a required named option, so give `bool` flags a default such as `false`; fields cannot be positional. A field can itself be another group with `#[bake(flatten)]`.
 ///
 /// ```
 /// #[derive(bake::Options)]

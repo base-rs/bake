@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Use the first paragraph of an option group field's documentation comment as its help, unless `#[bake(help = "...")]` gives other text.
 - Recommend how task libraries make side effects visible: tasks that act outside the checkout say so in their first sentence, log each side effect with `tracing`, and offer a `--dry` option or a `:plan` task when someone would want to check first.
 - Add [Running Bake Tasks](context/running-tasks.md), installed with the other context, which tells scripts and coding agents to use `--json` for data and how to read errors, and recommend that tasks say how to fix what they report and return the next step when they leave work for someone else.
 - Report errors with a summary, the failing task, and its kind as fields: `task` for an unknown task, `argument` for an invalid command line, and `failure` for a task that returned an error. The error's message and causes no longer repeat the task name.

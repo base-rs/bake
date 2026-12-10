@@ -411,3 +411,50 @@ fn the_adapter_calls_the_task_through_a_binding_made_before_its_parameters() {
     let call = output.find("__bake_function (count)").unwrap();
     assert!(binding < parameter && parameter < call, "{output}");
 }
+
+#[test]
+fn option_group_field_documentation_is_help() {
+    let output = expand_options(syn::parse_quote! {
+        struct Group {
+            ///
+            /// Package to measure,
+            /// by name.
+            ///
+            /// More detail.
+            package: String,
+            /// Ignored in favour of `help`.
+            #[bake(help = "Explicit.")]
+            explicit: String,
+            /// Documented nested group.
+            #[bake(flatten)]
+            nested: Nested,
+            ///
+            undocumented: String,
+        }
+    })
+    .unwrap()
+    .to_string();
+    assert!(
+        output.contains("(\"package\") . named () . help (\"Package to measure, by name.\")"),
+        "{output}"
+    );
+    assert!(output.contains(". help (\"Explicit.\")"));
+    assert!(!output.contains("Ignored"));
+    assert!(!output.contains("Documented nested group"));
+    assert!(
+        output.contains("(\"undocumented\") . named ()]"),
+        "{output}"
+    );
+}
+
+#[test]
+fn field_help_is_plain_text() {
+    use super::plain_text;
+    assert_eq!(
+        plain_text("Write `--format` to [the file](https://example.com) or `stdout`."),
+        "Write --format to the file or stdout."
+    );
+    assert_eq!(plain_text("An [unclosed link"), "An [unclosed link");
+    assert_eq!(plain_text("A [label] alone"), "A [label] alone");
+    assert_eq!(plain_text("[a](x) and [b](y"), "a and [b](y");
+}
