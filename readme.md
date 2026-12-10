@@ -177,7 +177,7 @@ The companion [Bake Cargo](https://github.com/base-rs/bake-cargo) library provid
 
 The separately reusable [Bake License](https://github.com/base-rs/bake-license) library tracks Git authorship, refreshes `license.md`, removes the README License section, and updates Rust source copyright headers.
 
-See the [task library guide](context/task-libraries.md) for more details on structuring and using reusable task libraries.
+See the [task library guide](context/task-libraries.md) for more details on structuring and using reusable task libraries, and [Running Bake Tasks](context/running-tasks.md) for finding tasks, reading results, and handling failures from scripts and coding agents.
 
 ## Discovery and configuration
 
