@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Measure help text by display width, so names and descriptions with wide characters, such as most CJK text, align and wrap correctly.
 - Show the values of parameters that take one of a fixed set of names in help, as in `--format <text|json|ndjson>`, and as `choices` in the task listing. Derive `bake::Choices` for an enum whose variants have no fields to get its `FromStr` and `Display` with kebab-case names, or implement the trait by hand.
 - Use the first paragraph of an option group field's documentation comment as its help, unless `#[bake(help = "...")]` gives other text.
 - Recommend how task libraries make side effects visible: tasks that act outside the checkout say so in their first sentence, log each side effect with `tracing`, and offer a `--dry` option or a `:plan` task when someone would want to check first.
