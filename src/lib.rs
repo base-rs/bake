@@ -17,6 +17,7 @@ mod options;
 mod output;
 mod output_format;
 mod parameter;
+mod process;
 mod registry;
 mod task;
 mod task_error;
@@ -39,6 +40,7 @@ pub use output_format::OutputFormat;
 /// Compatibility name for [`OutputFormat`].
 pub use output_format::OutputFormat as Format;
 pub use parameter::Parameter;
+pub use process::main;
 pub use registry::Registry;
 pub use serde_json::Value;
 pub use task::Task;

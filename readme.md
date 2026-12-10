@@ -38,7 +38,8 @@ The launcher creates an unpublished `bake/` binary that depends on the `bake` li
 In `bake/src/main.rs`:
 
 ```rust
-use bake::{Registry, Result};
+use bake::Result;
+use std::process::ExitCode;
 
 /// Greet someone, optionally with extra enthusiasm.
 #[bake::task]
@@ -46,12 +47,12 @@ fn greet(name: String, #[bake(default = false)] excited: bool) -> Result<String>
     Ok(format!("Hello, {name}{}", if excited { "!" } else { "." }))
 }
 
-fn main() -> Result<()> {
-    Registry::discover()?.run()
+fn main() -> ExitCode {
+    bake::main()
 }
 ```
 
-`#[bake::task]` preserves `greet` and generates `greet_task()`, which describes the arguments and adapts command-line input to the original function. It also adds the descriptor to Bake's link-time registration table. `Registry::discover()` collects tasks from the executable and linked task libraries. Nested Rust modules form namespaces by default. Library crate names beginning with `bake_` supply a prefix too: `bake_releases::notes` registers as `releases:notes`. A fully qualified name such as `#[bake::task(name = "releases:notes")]` overrides inference. Project binary targets keep their existing module-based names. Names are resolved at compile time, so generated descriptors contain the same final names whether registered manually or collected by `Registry::discover()`.
+`#[bake::task]` preserves `greet` and generates `greet_task()`, which describes the arguments and adapts command-line input to the original function. It also adds the descriptor to Bake's link-time registration table. `bake::main()` collects tasks from the executable and linked task libraries with `Registry::discover()`, runs the command line, and reports any error. Keep `main` to that one call, so improvements to how task binaries run arrive with Bake updates. Nested Rust modules form namespaces by default. Library crate names beginning with `bake_` supply a prefix too: `bake_releases::notes` registers as `releases:notes`. A fully qualified name such as `#[bake::task(name = "releases:notes")]` overrides inference. Project binary targets keep their existing module-based names. Names are resolved at compile time, so generated descriptors contain the same final names whether registered manually or collected by `Registry::discover()`.
 
 ## Arguments and results
 
@@ -157,7 +158,9 @@ Add the library as a Cargo dependency and reference it from the task binary so R
 ```rust,ignore
 use bake_releases as _;
 
-bake::Registry::discover()?.run()
+fn main() -> std::process::ExitCode {
+    bake::main()
+}
 ```
 
 This removes per-task registration and namespace boilerplate. Explicit `Registry::register` and `Registry::include` remain available when a project needs to assemble names dynamically. Duplicate discovered names are errors. The [Bake Releases](https://github.com/base-rs/bake-releases) library provides:

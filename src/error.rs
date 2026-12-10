@@ -72,8 +72,10 @@ impl Error {
         }
     }
 
-    fn render(&self) -> String {
-        let mut text = self.message();
+    /// This error's message followed by each cause's, once each.
+    fn messages(&self) -> Vec<String> {
+        let mut messages = vec![self.message()];
+        let mut text = messages[0].clone();
         let mut cause = std::error::Error::source(self);
         while let Some(error) = cause {
             let message = match error.downcast_ref::<Self>() {
@@ -84,10 +86,53 @@ impl Error {
             if !message.is_empty() && !text.ends_with(&message) {
                 text.push_str(": ");
                 text.push_str(&message);
+                messages.push(message);
             }
             cause = error.source();
         }
-        text
+        messages
+    }
+
+    fn render(&self) -> String {
+        self.messages().join(": ")
+    }
+
+    /// This error as a chain of errors that each show only their own message,
+    /// for reporters such as `base-console` that print each cause themselves.
+    pub(crate) fn chain(&self) -> Chain {
+        let mut messages = self.messages();
+        let mut chain = Chain {
+            message: messages.pop().unwrap_or_default(),
+            source: None,
+        };
+        while let Some(message) = messages.pop() {
+            chain = Chain {
+                message,
+                source: Some(Box::new(chain)),
+            };
+        }
+        chain
+    }
+}
+
+/// One message of an error and the rest of its causes.
+#[derive(Debug)]
+pub(crate) struct Chain {
+    message: String,
+    source: Option<Box<Chain>>,
+}
+
+impl fmt::Display for Chain {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Chain {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.source
+            .as_deref()
+            .map(|source| source as &(dyn std::error::Error + 'static))
     }
 }
 
@@ -192,6 +237,12 @@ mod tests {
         );
         assert_eq!(error.to_string(), "greet: reading names.txt: denied");
         assert_eq!(format!("{error:?}"), "greet: reading names.txt: denied");
+        let chain = error.chain();
+        assert_eq!(chain.to_string(), "greet");
+        let cause = std::error::Error::source(&chain).unwrap();
+        assert_eq!(cause.to_string(), "reading names.txt");
+        assert_eq!(cause.source().unwrap().to_string(), "denied");
+        assert!(cause.source().unwrap().source().is_none());
 
         let error = Error::from_error(failure(
             "build failed: no network",

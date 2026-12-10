@@ -33,13 +33,13 @@ cargo bake --regenerate
 
 The command creates `bake/`, adds it to the workspace, and generates a minimal binary. Later runs refresh its generated task-library links while preserving the project's task source.
 
-`main.rs` can declare modules and start discovery:
+`main.rs` declares modules and calls `bake::main()`, which discovers the tasks, runs the command line, and reports errors:
 
 ```rust,ignore
 mod release;
 
-fn main() -> bake::Result<()> {
-    bake::Registry::discover()?.run()
+fn main() -> std::process::ExitCode {
+    bake::main()
 }
 ```
 
