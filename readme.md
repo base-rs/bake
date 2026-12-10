@@ -108,7 +108,7 @@ cargo bake greet Samuel output --format json
 cargo bake releases:notes Unreleased output --file notes.txt
 ```
 
-Use `--format raw`, `--format json`, or `--format ndjson`; JSON and NDJSON file extensions also select a format. Raw text is the default for other file extensions. Output files are relative to the project root, and their parent directories must exist. The `null` task consumes a result without printing it. Mark a custom task with `#[bake::task(output)]` if it handles output, or replace the default formatter with `registry.replace("output", custom_output_task())`.
+Use `--format text`, `--format json`, or `--format ndjson`, or the shorthand tasks `output:text`, `output:json`, and `output:ndjson`, which also accept `--file`: `cargo bake values output:ndjson`. Output tasks return their input, so `output:text --file report.txt output:json` writes both. `raw` is accepted as the former name of `text`. JSON and NDJSON file extensions also select a format, and text is the default for other file extensions. Output files are relative to the project root, and their parent directories must exist. The `null` task consumes a result without printing it. Mark a custom task with `#[bake::task(output)]` if it handles output, or replace the default formatter with `registry.replace("output", custom_output_task())`.
 
 ## Composition and hooks
 

@@ -585,7 +585,7 @@ fn json_and_silent_unit_output() {
 }
 
 #[test]
-fn default_output_task_formats_raw_json_and_ndjson() {
+fn default_output_task_formats_text_json_and_ndjson() {
     assert_eq!(run(&["greet", "Sam"]).unwrap(), "Sam.\n");
     assert_eq!(run(&["--json", "greet", "Sam"]).unwrap(), "\"Sam.\"\n");
     assert_eq!(
@@ -595,6 +595,10 @@ fn default_output_task_formats_raw_json_and_ndjson() {
     assert_eq!(
         run(&["values", "output", "--format", "ndjson"]).unwrap(),
         "3\n5\n8\n"
+    );
+    assert_eq!(
+        run(&["greet", "Sam", "output", "--format", "raw"]).unwrap(),
+        "Sam.\n"
     );
     assert!(run(&["greet", "Sam", "output", "--format", "unknown"]).is_err());
     assert!(run(&["greet", "Sam", "output", "--format", "ndjson"]).is_err());
@@ -1008,4 +1012,41 @@ fn tasks_declared_in_a_function_body_may_share_a_parameters_name() {
             .unwrap(),
         "5\n"
     );
+}
+
+#[test]
+fn output_shorthands_select_their_format() {
+    assert_eq!(run(&["greet", "Sam", "output:json"]).unwrap(), "\"Sam.\"\n");
+    assert_eq!(run(&["values", "output:ndjson"]).unwrap(), "3\n5\n8\n");
+    assert_eq!(
+        run(&["values", "output:text"]).unwrap(),
+        "[\n  3,\n  5,\n  8\n]\n"
+    );
+    assert_eq!(
+        run(&["--json", "greet", "Sam", "output:text"]).unwrap(),
+        "Sam.\n"
+    );
+    assert_eq!(
+        run(&["greet", "Sam", "output:text", "output:json"]).unwrap(),
+        "Sam.\n\"Sam.\"\n"
+    );
+    assert!(run(&["greet", "Sam", "output:ndjson"]).is_err());
+
+    let directory = tempfile::tempdir().unwrap();
+    let mut context = registry().context(directory.path());
+    context.call("values", &[]).unwrap();
+    assert_eq!(
+        context
+            .call("output:ndjson", &["--file", "values.json"])
+            .unwrap(),
+        serde_json::json!([3, 5, 8])
+    );
+    assert_eq!(
+        std::fs::read_to_string(directory.path().join("values.json")).unwrap(),
+        "3\n5\n8\n"
+    );
+    let listing = run(&["--list"]).unwrap();
+    for name in ["output:text", "output:json", "output:ndjson"] {
+        assert!(listing.contains(name), "{name} missing from:\n{listing}");
+    }
 }
