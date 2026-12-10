@@ -57,6 +57,11 @@ fn is_help(token: &str) -> bool {
 pub struct Arguments(BTreeMap<String, Vec<String>>);
 
 impl Arguments {
+    /// Whether the command line gave a value for `name`.
+    pub(crate) fn contains(&self, name: &str) -> bool {
+        self.0.contains_key(name)
+    }
+
     pub fn required<Value: FromStr>(&self, name: &str) -> Result<Value>
     where
         Value::Err: Display,

@@ -2,7 +2,7 @@
 // Copyright, 2026, by Samuel Williams.
 
 use crate::{Error, Registry, Result};
-use base_console::Console;
+use base_console::{Console, OutputFormat};
 use std::io::Write;
 use std::process::ExitCode;
 
@@ -14,20 +14,30 @@ use std::process::ExitCode;
 /// each project. `RUST_LOG` selects which diagnostics are shown, defaulting to
 /// `info`, but never hides the error that fails the command. Diagnostics and
 /// errors are terminal text when stderr is a terminal and newline-delimited
-/// JSON otherwise.
+/// JSON otherwise, or always with a leading `--json`.
 pub fn main() -> ExitCode {
-    install_console();
+    let json = std::env::args_os()
+        .nth(1)
+        .is_some_and(|flag| flag == "--json");
+    let format = if json {
+        OutputFormat::Json
+    } else {
+        OutputFormat::Auto
+    };
+    install_console(format);
     exit_code(
         Registry::discover().and_then(Registry::run),
-        Console::default(),
+        Console::default().with_format(format),
     )
 }
 
 /// Install `base-console` for the diagnostics tasks emit, filtered by
 /// `RUST_LOG`, or by its default filter when the variable is invalid. A
 /// subscriber the process already installed is kept.
-fn install_console() {
-    let _ = filtered(Console::default().with_env_filter()).try_init();
+fn install_console(format: OutputFormat) {
+    let _ = filtered(Console::default().with_env_filter())
+        .with_format(format)
+        .try_init();
 }
 
 /// A console filtered by `RUST_LOG`, or by its default filter when the
@@ -47,15 +57,20 @@ fn exit_code<W: Write + Send + 'static>(result: Result<()>, console: Console<W>)
     }
 }
 
-/// Report an error through its own subscriber, so that neither `RUST_LOG` nor
-/// a subscriber the process installed can hide it.
+/// Report an error with its summary as the message, the failing task and the
+/// kind of error as fields when known, and its causes. It is reported through
+/// its own subscriber, so that neither `RUST_LOG` nor a subscriber the process
+/// installed can hide it.
 fn report<W: Write + Send + 'static>(error: &Error, console: Console<W>) {
-    let chain = error.chain();
+    let report = error.report();
     tracing::subscriber::with_default(console.subscriber(), || {
         tracing::error!(
             target: "bake",
-            error = &chain as &(dyn std::error::Error + 'static),
-            "Command failed"
+            task = report.task.as_deref(),
+            kind = report.kind,
+            error = &report.chain as &(dyn std::error::Error + 'static),
+            "{}",
+            report.summary
         );
     });
 }
@@ -63,7 +78,7 @@ fn report<W: Write + Send + 'static>(error: &Error, console: Console<W>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use base_console::OutputFormat;
+    use crate::error::Kind;
     use std::sync::{Arc, Mutex};
 
     #[derive(Clone, Default)]
@@ -101,6 +116,7 @@ mod tests {
         let event: serde_json::Value = serde_json::from_str(text.trim()).unwrap();
         assert_eq!(event["level"], "ERROR");
         assert_eq!(event["fields"]["message"], "Command failed");
+        assert!(event["fields"]["task"].is_null());
         assert_eq!(event["fields"]["error"]["message"], "greet");
         assert_eq!(
             event["fields"]["error"]["causes"],
@@ -109,6 +125,30 @@ mod tests {
 
         let (_, text) = reported(Err(Error::new("unknown task")), OutputFormat::Text);
         assert!(text.contains("error: unknown task"), "{text}");
+    }
+
+    #[test]
+    fn reports_the_task_and_kind_separately_from_the_error() {
+        let failure = Error::with_source("add", Error::new("addition overflow"))
+            .with_kind(Kind::Failure, Some("add"));
+        let (_, text) = reported(Err(failure), OutputFormat::Json);
+        let event: serde_json::Value = serde_json::from_str(text.trim()).unwrap();
+        assert_eq!(event["fields"]["message"], "Task failed");
+        assert_eq!(event["fields"]["task"], "add");
+        assert_eq!(event["fields"]["kind"], "failure");
+        assert_eq!(event["fields"]["error"]["message"], "addition overflow");
+
+        let unknown = Error::new("unknown task \"gret\"").with_kind(Kind::Task, Some("gret"));
+        let (_, text) = reported(Err(unknown), OutputFormat::Json);
+        let event: serde_json::Value = serde_json::from_str(text.trim()).unwrap();
+        assert_eq!(event["fields"]["message"], "Unknown task");
+        assert_eq!(event["fields"]["kind"], "task");
+        assert_eq!(event["fields"]["error"]["message"], "unknown task \"gret\"");
+
+        let separator = Error::new("expected a task after ::").with_kind(Kind::Argument, None);
+        let (_, text) = reported(Err(separator), OutputFormat::Text);
+        assert!(text.contains("Invalid arguments"), "{text}");
+        assert!(text.contains("kind=\"argument\""), "{text}");
     }
 
     #[test]
@@ -136,7 +176,7 @@ mod tests {
 
     #[test]
     fn installing_the_console_again_does_not_fail() {
-        install_console();
-        install_console();
+        install_console(OutputFormat::Json);
+        install_console(OutputFormat::Auto);
     }
 }

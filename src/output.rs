@@ -114,7 +114,6 @@ fn write(
     format: Option<OutputFormat>,
 ) -> Result<Value> {
     let format = format
-        .or_else(|| context.default_format())
         .or_else(|| file.as_deref().and_then(inferred_format))
         .unwrap_or(OutputFormat::Text);
     let contents = match (format, context.previous_text()) {

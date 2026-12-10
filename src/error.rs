@@ -13,6 +13,44 @@ type Source = Box<dyn std::error::Error + Send + Sync + 'static>;
 /// callers that inspect it.
 pub struct Error {
     repr: Repr,
+    /// What went wrong, and in which task, for reporting.
+    kind: Option<(Kind, Option<String>)>,
+}
+
+/// The kind of an error, as reported: an unknown task, an invalid command
+/// line, or a task that failed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Kind {
+    Task,
+    Argument,
+    Failure,
+}
+
+impl Kind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Task => "task",
+            Self::Argument => "argument",
+            Self::Failure => "failure",
+        }
+    }
+
+    fn summary(self) -> &'static str {
+        match self {
+            Self::Task => "Unknown task",
+            Self::Argument => "Invalid arguments",
+            Self::Failure => "Task failed",
+        }
+    }
+}
+
+/// How `bake::main()` reports an error: a summary, the kind and task when
+/// known, and the error's messages as a chain.
+pub(crate) struct Report {
+    pub(crate) summary: &'static str,
+    pub(crate) kind: Option<&'static str>,
+    pub(crate) task: Option<String>,
+    pub(crate) chain: Chain,
 }
 
 enum Repr {
@@ -31,6 +69,7 @@ impl Error {
                 message: message.into(),
                 source: None,
             },
+            kind: None,
         }
     }
 
@@ -41,6 +80,7 @@ impl Error {
                 message: message.into(),
                 source: Some(source.into()),
             },
+            kind: None,
         }
     }
 
@@ -51,6 +91,7 @@ impl Error {
             Ok(error) => *error,
             Err(error) => Self {
                 repr: Repr::Error(error),
+                kind: None,
             },
         }
     }
@@ -60,7 +101,35 @@ impl Error {
     pub(crate) fn into_source(self) -> Source {
         match self.repr {
             Repr::Error(error) => error,
-            repr @ Repr::Message { .. } => Box::new(Self { repr }),
+            repr @ Repr::Message { .. } => Box::new(Self { repr, kind: None }),
+        }
+    }
+
+    /// Classify this error for reporting.
+    pub(crate) fn with_kind(mut self, kind: Kind, task: Option<&str>) -> Self {
+        self.kind = Some((kind, task.map(str::to_owned)));
+        self
+    }
+
+    /// This error as `bake::main()` reports it. When the error's own message
+    /// is just its task's name, the task is reported as a field and the chain
+    /// starts at its cause.
+    pub(crate) fn report(&self) -> Report {
+        let (kind, task) = match &self.kind {
+            Some((kind, task)) => (Some(*kind), task.clone()),
+            None => (None, None),
+        };
+        let mut chain = self.chain();
+        if task.as_deref() == Some(chain.message.as_str())
+            && let Some(source) = chain.source.take()
+        {
+            chain = *source;
+        }
+        Report {
+            summary: kind.map_or("Command failed", Kind::summary),
+            kind: kind.map(Kind::name),
+            task,
+            chain,
         }
     }
 
