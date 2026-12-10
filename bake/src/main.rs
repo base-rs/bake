@@ -1,7 +1,7 @@
 // Released under the MIT License.
 // Copyright, 2026, by Samuel Williams.
 
-use bake::{Context, Error, Registry, Result, Value};
+use bake::{Context, Error, Result, Value};
 // Pull the dependency into the executable so its task descriptors are linked.
 use std::ffi::OsString;
 use std::process::ExitCode;
@@ -76,32 +76,14 @@ fn prepare(
     context.call("releases:notes", &[&version])
 }
 
-fn run() -> Result<()> {
-    run_registry(Registry::discover())
-}
-
-fn run_registry(registry: Result<Registry>) -> Result<()> {
-    registry?.run()
-}
-
 fn main() -> ExitCode {
-    exit_code(run())
-}
-
-fn exit_code(result: Result<()>) -> ExitCode {
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("bake: {error}");
-            ExitCode::FAILURE
-        }
-    }
+    bake::main()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bake::{Arguments, Parameter, Task};
+    use bake::{Arguments, Parameter, Registry, Task};
 
     #[test]
     fn discovers_project_and_dependency_tasks_automatically() {
@@ -127,7 +109,6 @@ mod tests {
 
     #[test]
     fn exercises_example_tasks_and_cargo_failures() {
-        assert!(run_registry(Err(Error::new("discovery failure"))).is_err());
         assert_eq!(greet("Sam".into(), false, vec![]).unwrap(), "Hello, Sam.");
         assert_eq!(
             greet("Sam".into(), true, vec!["tag".into()]).unwrap(),
@@ -180,12 +161,6 @@ mod tests {
     fn release_notes_require_a_version() {
         let mut context = Registry::new().context(".");
         assert!(notes(&mut context, &Arguments::default()).is_err());
-    }
-
-    #[test]
-    fn maps_task_results_to_process_exit_codes() {
-        assert_eq!(exit_code(Ok(())), ExitCode::SUCCESS);
-        assert_eq!(exit_code(Err(Error::new("task failed"))), ExitCode::FAILURE);
     }
 }
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add `bake::main()`, so a task binary's `main` is `fn main() -> ExitCode { bake::main() }`. It discovers the linked tasks, runs the command line, and reports any error through [`base-console`](https://github.com/base-rs/base-console): terminal text when stderr is a terminal, and newline-delimited JSON otherwise, with each cause listed once. `RUST_LOG` selects diagnostics, defaulting to `info`, but never hides the error that fails the command. Each task runs in a `tracing` span named `task`, so diagnostics show which task emitted them. `Registry::run()` still returns errors to callers that report them themselves.
 - Print a `bake::Error` the same way with `Debug` as with `Display`, so a task binary whose `main` returns `bake::Result` reports `Error: greet: missing argument "name"` rather than `Error: Error { message: "greet: missing argument \"name\"" }`.
 
 ## v0.23.0

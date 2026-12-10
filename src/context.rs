@@ -114,7 +114,11 @@ impl Context {
             .ok_or_else(|| Error::new(format!("unknown task {:?}", invocation.name)))?
             .invoke;
         self.depth += 1;
+        // Diagnostics a task emits show which task, and which calling tasks,
+        // they came from.
+        let span = tracing::info_span!("task", name = %invocation.name).entered();
         let result = handler(self, &invocation.arguments);
+        drop(span);
         self.depth -= 1;
         let result = result
             .map_err(|error| Error::with_source(invocation.name.clone(), error.into_source()))?;
