@@ -8,8 +8,9 @@ type Source = Box<dyn std::error::Error + Send + Sync + 'static>;
 /// An actionable task, argument, registration, or process error.
 ///
 /// An error can keep the error that caused it. `Display` writes the message
-/// followed by each cause (`message: cause: cause`), and `source()` returns
-/// the cause for callers that inspect it.
+/// followed by each cause (`message: cause: cause`), and so does `Debug`, which
+/// Rust prints when `main` returns an error. `source()` returns the cause for
+/// callers that inspect it.
 pub struct Error {
     repr: Repr,
 }
@@ -96,12 +97,11 @@ impl fmt::Display for Error {
     }
 }
 
+/// The same as `Display`, as `anyhow` does, because Rust prints `Debug` when
+/// `main` returns an error: `Error: greet: missing argument "name"`.
 impl fmt::Debug for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("Error")
-            .field("message", &self.render())
-            .finish()
+        formatter.write_str(&self.render())
     }
 }
 
@@ -191,10 +191,7 @@ mod tests {
             Error::with_source("reading names.txt", std::io::Error::other("denied")),
         );
         assert_eq!(error.to_string(), "greet: reading names.txt: denied");
-        assert_eq!(
-            format!("{error:?}"),
-            r#"Error { message: "greet: reading names.txt: denied" }"#
-        );
+        assert_eq!(format!("{error:?}"), "greet: reading names.txt: denied");
 
         let error = Error::from_error(failure(
             "build failed: no network",

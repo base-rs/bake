@@ -1,5 +1,9 @@
 # Releases
 
+## Unreleased
+
+- Print a `bake::Error` the same way with `Debug` as with `Display`, so a task binary whose `main` returns `bake::Result` reports `Error: greet: missing argument "name"` rather than `Error: Error { message: "greet: missing argument \"name\"" }`.
+
 ## v0.23.0
 
 - Reformat task help: the task's documentation comes first, then a usage line, then positional arguments and named options in separate aligned sections, such as `--repeat <usize>    [default: 1]`. Each entry notes only what differs from the usual case for its kind, and empty sections are omitted. Lines longer than 100 columns wrap, keeping the documentation's own line breaks, lists, and code blocks.
