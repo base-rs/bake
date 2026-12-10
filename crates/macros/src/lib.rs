@@ -335,7 +335,11 @@ fn expand(
                     (&&&#runtime::__private::TextForm::of(&output)).bake_text_kind().text(&output)
                 };
                 #runtime::__private::set_text(#invocation_context, text);
-                #runtime::value(output)
+                #[allow(unused_imports)]
+                use #runtime::__private::{StreamResult as _, ValueResult as _};
+                (&&#runtime::__private::ResultOf::of(&output))
+                    .bake_result_kind()
+                    .finish(#invocation_context, output)
             })
     };
     let task = if handles_output {

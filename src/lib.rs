@@ -20,6 +20,7 @@ mod output_format;
 mod parameter;
 mod process;
 mod registry;
+mod stream;
 mod task;
 mod task_error;
 mod task_name;
@@ -29,6 +30,7 @@ mod text_form;
 pub mod __private {
     pub use crate::choices::{ChoicesOf, HasChoices, NoChoices, with_choices};
     pub use crate::registry::{TASK_REGISTRATIONS, TaskRegistration};
+    pub use crate::stream::{ResultOf, StreamResult, ValueResult};
     pub use crate::task_error::{BakeKind, Kind, MessageKind, StdKind};
     pub use crate::task_name::TaskName;
     pub use crate::text_form::{DataText, DisplayText, TextForm, ValueText, set as set_text};
