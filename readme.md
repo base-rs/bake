@@ -218,6 +218,24 @@ Prepare a release with `cargo bake cargo:release:patch` (or `minor`, `major`, or
 
 See [releases.md](releases.md) for the full release history.
 
+### v0.24.0
+
+- Remove the leading `--json` flag: end a chain with `:: output:json` to write its result as JSON, which works for every task, including `list` and `help`. A leading `--json` now fails with that advice. Errors and diagnostics on stderr follow [`base-console`](https://github.com/base-rs/base-console): text on a terminal and newline-delimited JSON otherwise, or as `CONSOLE_OUTPUT=json` or `CONSOLE_OUTPUT=text` chooses. Requires `base-console` 0.1.2.
+- Stream results: a task can return an iterator whose items implement `Serialize`, and output tasks write each item as it is produced, one line each for `text` and `ndjson` and element by element for `json`, so a large result never has to fit in memory. Other following tasks and `Context::call` receive the items collected. Output is now written to stdout as it is produced rather than when the command finishes.
+- Measure help text by display width, so names and descriptions with wide characters, such as most CJK text, align and wrap correctly.
+- Show the values of parameters that take one of a fixed set of names in help, as in `--format <text|json|ndjson>`, and as `choices` in the task listing. Derive `bake::Choices` for an enum whose variants have no fields to get its `FromStr` and `Display` with kebab-case names, or implement the trait by hand.
+- Use the first paragraph of an option group field's documentation comment as its help, unless `#[bake(help = "...")]` gives other text.
+- Recommend how task libraries make side effects visible: tasks that act outside the checkout say so in their first sentence, log each side effect with `tracing`, and offer a `--dry` option or a `:plan` task when someone would want to check first.
+- Add [Running Bake Tasks](context/running-tasks.md), installed with the other context, which tells scripts and coding agents to end a chain with `:: output:json` for data and how to read errors, and recommend that tasks say how to fix what they report and return the next step when they leave work for someone else.
+- Report errors with a summary, the failing task, and its kind as fields: `task` for an unknown task, `argument` for an invalid command line, and `failure` for a task that returned an error. The error's message and causes no longer repeat the task name.
+- Let a project task named like a built-in, `list`, `help`, `output`, or `null`, replace the built-in when tasks are discovered, as `Registry::replace` does, rather than failing discovery with a duplicate task.
+- Add the built-in `list` and `help` tasks, which `--list` and `TASK --help` now run. Their text forms are the task list and task help as before, and their data describes each task: its name, summary, description, and parameters, with each parameter's type, command-line option, default, and help. `cargo bake list :: output:json` and `cargo bake help greet :: output:json` give it to scripts and agents. A project task named `list` or `help` replaces the built-in.
+- Give results a text form: when a task's result type implements `Display`, and is not `bake::Value`, the `text` format, the default, prints its `Display` output, while `output:json` still gives its data. Strings and numbers print as before. Output tasks pass the text form on, and `Context::previous_text()` exposes it to custom output tasks.
+- Add the built-in tasks `output:text`, `output:json`, and `output:ndjson`, shorthands for `output --format ...` that also accept `--file`, so a chain reads `cargo bake values output:ndjson`.
+- Rename the default output format from `raw` to `text`, including the Rust variant: `OutputFormat::Raw` is now `OutputFormat::Text`, which breaks code that names it. `--format raw` is still accepted.
+- Add `bake::main()`, so a task binary's `main` is `fn main() -> ExitCode { bake::main() }`. It discovers the linked tasks, runs the command line, and reports any error through [`base-console`](https://github.com/base-rs/base-console): terminal text when stderr is a terminal, and newline-delimited JSON otherwise, with each cause listed once. `RUST_LOG` selects diagnostics, defaulting to `info`, but never hides the error that fails the command. Each task runs in a `tracing` span named `task`, so diagnostics show which task emitted them. `Registry::run()` still returns errors to callers that report them themselves.
+- Print a `bake::Error` the same way with `Debug` as with `Display`, so a task binary whose `main` returns `bake::Result` reports `Error: greet: missing argument "name"` rather than `Error: Error { message: "greet: missing argument \"name\"" }`.
+
 ### v0.23.0
 
 - Reformat task help: the task's documentation comes first, then a usage line, then positional arguments and named options in separate aligned sections, such as `--repeat <usize>    [default: 1]`. Each entry notes only what differs from the usual case for its kind, and empty sections are omitted. Lines longer than 100 columns wrap, keeping the documentation's own line breaks, lists, and code blocks.
@@ -231,12 +249,6 @@ See [releases.md](releases.md) for the full release history.
 - Recommend open-ended minimum requirements, such as `bake = ">=0.20"`, for task libraries and task binaries, instead of `bake = "0"`: a requirement that excludes the `bake` a task binary selects makes Cargo link a second `bake`, whose tasks are not discovered.
 - Add option groups: `#[derive(bake::Options)]` on a struct makes its fields named options, and `#[bake(flatten)] target: Target` adds them to a task, so tasks that share options declare their names, defaults, and help once. Fields take the same options as task parameters, except `positional`, `context`, and `input`, and a group can flatten another. A name used twice in one task is reported when the task is registered.
 - Name the task in errors about its parameters, such as `task "measure": duplicate parameter "package"`, which reported only the parameter.
-
-### v0.21.0
-
-- Keep the sources of task errors. A task error that implements `std::error::Error + Send + Sync` is no longer flattened to its message: a failed task reports each cause (`task: error: cause`), and `source()` returns the task's error. `bake::Error` keeps the error it wraps in its `From` conversions and gains `Error::with_source`. Errors that only implement `Display` are reported by their message, as before.
-- Let a named `bool` argument be a flag: `--verbose` alone means `true`. `--verbose true` and `--verbose false` still work, since a flag takes the next token only when it is `true` or `false`. Task help shows such arguments as `--verbose [true|false]`, and argument errors name the flag as typed, such as `argument --repeat requires a value` and `unknown argument --unknown-flag`.
-- Move the `cargo-bake` launcher to the separate [`cargo-bake`](https://github.com/base-rs/cargo-bake) package, versioned independently of the library, and stop providing the executable from `bake`. Install it with `cargo install cargo-bake --locked`, after `cargo uninstall bake` if you installed the launcher from `bake` 0.20; task packages keep depending on the `bake` library as before.
 
 <!-- bake-readme:releases:end -->
 

@@ -1,6 +1,6 @@
 # Releases
 
-## Unreleased
+## v0.24.0
 
 - Remove the leading `--json` flag: end a chain with `:: output:json` to write its result as JSON, which works for every task, including `list` and `help`. A leading `--json` now fails with that advice. Errors and diagnostics on stderr follow [`base-console`](https://github.com/base-rs/base-console): text on a terminal and newline-delimited JSON otherwise, or as `CONSOLE_OUTPUT=json` or `CONSOLE_OUTPUT=text` chooses. Requires `base-console` 0.1.2.
 - Stream results: a task can return an iterator whose items implement `Serialize`, and output tasks write each item as it is produced, one line each for `text` and `ndjson` and element by element for `json`, so a large result never has to fit in memory. Other following tasks and `Context::call` receive the items collected. Output is now written to stdout as it is produced rather than when the command finishes.
