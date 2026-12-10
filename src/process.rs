@@ -2,7 +2,7 @@
 // Copyright, 2026, by Samuel Williams.
 
 use crate::{Error, Registry, Result};
-use base_console::{Console, OutputFormat};
+use base_console::Console;
 use std::io::Write;
 use std::process::ExitCode;
 
@@ -14,30 +14,21 @@ use std::process::ExitCode;
 /// each project. `RUST_LOG` selects which diagnostics are shown, defaulting to
 /// `info`, but never hides the error that fails the command. Diagnostics and
 /// errors are terminal text when stderr is a terminal and newline-delimited
-/// JSON otherwise, or always with a leading `--json`.
+/// JSON otherwise; `CONSOLE_OUTPUT=json` or `CONSOLE_OUTPUT=text` chooses
+/// instead.
 pub fn main() -> ExitCode {
-    let json = std::env::args_os()
-        .nth(1)
-        .is_some_and(|flag| flag == "--json");
-    let format = if json {
-        OutputFormat::Json
-    } else {
-        OutputFormat::Auto
-    };
-    install_console(format);
+    install_console();
     exit_code(
         Registry::discover().and_then(Registry::run),
-        Console::default().with_format(format),
+        Console::default(),
     )
 }
 
 /// Install `base-console` for the diagnostics tasks emit, filtered by
 /// `RUST_LOG`, or by its default filter when the variable is invalid. A
 /// subscriber the process already installed is kept.
-fn install_console(format: OutputFormat) {
-    let _ = filtered(Console::default().with_env_filter())
-        .with_format(format)
-        .try_init();
+fn install_console() {
+    let _ = filtered(Console::default().with_env_filter()).try_init();
 }
 
 /// A console filtered by `RUST_LOG`, or by its default filter when the
@@ -79,6 +70,7 @@ fn report<W: Write + Send + 'static>(error: &Error, console: Console<W>) {
 mod tests {
     use super::*;
     use crate::error::Kind;
+    use base_console::OutputFormat;
     use std::sync::{Arc, Mutex};
 
     #[derive(Clone, Default)]
@@ -176,7 +168,7 @@ mod tests {
 
     #[test]
     fn installing_the_console_again_does_not_fail() {
-        install_console(OutputFormat::Json);
-        install_console(OutputFormat::Auto);
+        install_console();
+        install_console();
     }
 }

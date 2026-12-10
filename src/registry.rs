@@ -264,10 +264,12 @@ impl Registry {
         tokens: &[String],
         writer: Option<Box<dyn Write>>,
     ) -> Result<String> {
-        let (json, tokens) = match tokens.split_first() {
-            Some((flag, tokens)) if flag == "--json" => (true, tokens),
-            _ => (false, tokens),
-        };
+        if tokens.first().is_some_and(|token| token == "--json") {
+            return Err(Error::new(
+                "--json has been removed; end the chain with `:: output:json` to write its result as JSON",
+            )
+            .with_kind(Kind::Argument, None));
+        }
         // The `--list` and `TASK --help` shortcuts run the `list` and `help`
         // tasks, so their results are written like any other.
         let listing = ["list".to_owned()];
@@ -285,21 +287,11 @@ impl Registry {
                 Plan::Help(_) => unreachable!("a task name is not a help flag"),
             },
         };
-        let final_task = invocations.last().map(|invocation| invocation.name.clone());
-        // `output:json` already writing to stdout needs no second copy.
-        let ends_with_json = invocations.last().is_some_and(|invocation| {
-            invocation.name == "output:json" && !invocation.arguments.contains("file")
-        });
-        // `--json` ends every chain with `output:json`, since output tasks
-        // return their input, except one ending with `null`. Otherwise the
-        // default `output` task writes a result no output task has handled.
-        let output = match final_task.as_deref() {
-            Some("null") => None,
-            _ if ends_with_json => None,
-            _ if json => Some("output:json"),
-            Some(name) if self.tasks.get(name).is_some_and(Task::produces_output) => None,
-            _ => Some("output"),
-        };
+        // The default `output` task writes a result no output task handled.
+        let final_task_handles_output = invocations
+            .last()
+            .and_then(|invocation| self.tasks.get(&invocation.name))
+            .is_some_and(Task::produces_output);
         let mut context = self.context(root);
         if let Some(writer) = writer {
             context.set_writer(writer);
@@ -307,9 +299,9 @@ impl Registry {
         for invocation in invocations {
             context.invoke(invocation)?;
         }
-        if let Some(name) = output {
+        if !final_task_handles_output {
             context.invoke(Invocation {
-                name: name.into(),
+                name: "output".into(),
                 arguments: Arguments::default(),
             })?;
         }
@@ -594,7 +586,12 @@ mod tests {
             registry
                 .run_arguments(
                     PathBuf::from("."),
-                    &["--json".into(), "inspect".into(), "Sam".into()],
+                    &[
+                        "inspect".into(),
+                        "Sam".into(),
+                        "::".into(),
+                        "output:json".into(),
+                    ],
                 )
                 .unwrap(),
             "null\n"

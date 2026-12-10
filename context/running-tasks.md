@@ -4,11 +4,11 @@ Run a project's tasks with `cargo bake`, from scripts and coding agents as well 
 
 ## Find tasks and their arguments
 
-`cargo bake --list` lists the tasks with a summary of each, and `cargo bake TASK --help` shows one task's documentation, usage, arguments, and options. For data, use `--json`:
+`cargo bake --list` lists the tasks with a summary of each, and `cargo bake TASK --help` shows one task's documentation, usage, arguments, and options. They are shortcuts for the `list` and `help` tasks; end the chain with `:: output:json` for data:
 
 ```sh
-cargo bake --json --list
-cargo bake --json TASK --help
+cargo bake list :: output:json
+cargo bake help TASK :: output:json
 ```
 
 The listing is an array of tasks, each with its `name`, `summary`, `description`, and `parameters`. Each parameter has its `name`, its command-line `option` (`null` for a positional argument), `type`, `positional`, `required`, `repeated`, `flag`, its `default` as written on the command line (the Rust expression, for a default that is not a string literal), its `choices` when it takes one of a fixed set of names, and `help`. Prefer this to parsing help text, whose layout may change.
@@ -17,14 +17,14 @@ Read a task's first sentence before running it. A task that acts outside the che
 
 ## Read results
 
-Pass `--json` as the first argument whenever you need the result as data. It ends the chain with `output:json`, so standard output is the final task's result as JSON, whatever the task. Without it, the default output prints a result's text form, which is meant for people. Output never depends on whether standard output is a terminal, so `--json` is the reliable way to get data even when a command runs in a pseudo-terminal.
+End the chain with `:: output:json` whenever you need the result as data: standard output is then the final task's result as JSON, whatever the task. Without it, the default output prints a result's text form, which is meant for people. Output never depends on whether standard output is a terminal, so ending with `:: output:json` is the reliable way to get data even when a command runs in a pseudo-terminal. The `::` ends the previous task's arguments, so the output task is never taken as one of them.
 
-`output:json`, `output:ndjson`, and `output:text` write a result in one format, to standard output or to `--file PATH`, and pass it on, so they can be chained: `cargo bake values output:ndjson`.
+`output:json`, `output:ndjson`, and `output:text` write a result in one format, to standard output or to `--file PATH`, and pass it on, so they can be chained: `cargo bake values :: output:ndjson`. A task that streams its result writes each item as it is produced.
 
 ## Handle failures
 
 A command exits with a non-zero status when it fails, and a chain stops at the first error. Standard output is complete only when the command succeeds.
 
-Errors and diagnostics go to standard error. With `--json`, or whenever standard error is not a terminal, each is one line of JSON. An error's fields include its `message` (`Unknown task`, `Invalid arguments`, or `Task failed`), the `task`, its `kind` (`task`, `argument`, or `failure`), and the `error` with its `message` and `causes`. Errors of kind `task` and `argument` are found before any task runs, so the command can be corrected and run again. After a `failure`, read the diagnostics that tasks logged as they worked, which record the side effects that happened before the failure, before running the command again.
+Errors and diagnostics go to standard error. When standard error is not a terminal, each is one line of JSON; set `CONSOLE_OUTPUT=json` to get JSON on a terminal too, as in a pseudo-terminal, or `CONSOLE_OUTPUT=text` for text. An error's fields include its `message` (`Unknown task`, `Invalid arguments`, or `Task failed`), the `task`, its `kind` (`task`, `argument`, or `failure`), and the `error` with its `message` and `causes`. Errors of kind `task` and `argument` are found before any task runs, so the command can be corrected and run again. After a `failure`, read the diagnostics that tasks logged as they worked, which record the side effects that happened before the failure, before running the command again.
 
 Well-behaved tasks say how to fix what they report, as `license:check` names the command that updates license headers, and tasks that leave work for someone else return the next step, as `cargo:release:minor` returns `next`. Follow those instructions rather than guessing.

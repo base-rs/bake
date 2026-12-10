@@ -145,9 +145,9 @@ dependencies = [
 
 [[package]]
 name = "base-console"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1fb70e4e8f60decb9a2e33a26a30fb8553e00caa6f4cf6b46093543db8be69d4"
+checksum = "29de434bc531459bbc4a639223f691dbf3c874ff4bda6838a3fd167e7fc4d15d"
 dependencies = [
  "serde_json",
  "tracing",
