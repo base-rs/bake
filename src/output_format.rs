@@ -8,8 +8,9 @@ use std::str::FromStr;
 /// Built-in result encodings accepted by the default `output` task.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OutputFormat {
-    /// Plain text for strings and pretty JSON for structured values.
-    Raw,
+    /// Plain text for strings and pretty JSON for structured values. Named
+    /// `text` on the command line, which also accepts the former name `raw`.
+    Text,
     /// Indented JSON.
     Json,
     /// One compact JSON value per line; the input must be an array.
@@ -21,11 +22,11 @@ impl FromStr for OutputFormat {
 
     fn from_str(value: &str) -> Result<Self> {
         match value {
-            "raw" => Ok(Self::Raw),
+            "text" | "raw" => Ok(Self::Text),
             "json" => Ok(Self::Json),
             "ndjson" => Ok(Self::Ndjson),
             _ => Err(Error::new(format!(
-                "unknown output format {value:?}; use raw, json, or ndjson"
+                "unknown output format {value:?}; use text, json, or ndjson"
             ))),
         }
     }
@@ -34,7 +35,7 @@ impl FromStr for OutputFormat {
 impl fmt::Display for OutputFormat {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
-            Self::Raw => "raw",
+            Self::Text => "text",
             Self::Json => "json",
             Self::Ndjson => "ndjson",
         })

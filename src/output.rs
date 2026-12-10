@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 fn format_value(value: &Value, format: OutputFormat) -> Result<String> {
     let mut output = match format {
-        OutputFormat::Raw => match value {
+        OutputFormat::Text => match value {
             Value::String(text) => text.clone(),
             Value::Null => String::new(),
             value => pretty_json(value),
@@ -47,7 +47,7 @@ fn inferred_format(file: &Path) -> Option<OutputFormat> {
     match file.extension()?.to_str()?.to_ascii_lowercase().as_str() {
         "json" => Some(OutputFormat::Json),
         "ndjson" => Some(OutputFormat::Ndjson),
-        "txt" | "text" => Some(OutputFormat::Raw),
+        "txt" | "text" => Some(OutputFormat::Text),
         _ => None,
     }
 }
@@ -55,7 +55,7 @@ fn inferred_format(file: &Path) -> Option<OutputFormat> {
 /// Format or write the value returned by the previous task.
 ///
 /// With no explicit `format`, JSON and NDJSON filename extensions select those
-/// formats. Other destinations use raw output. The input value is returned so
+/// formats. Other destinations use text. The input value is returned so
 /// further chained tasks can inspect it.
 #[crate::task(output, builtin)]
 pub fn output(
@@ -64,10 +64,51 @@ pub fn output(
     file: Option<PathBuf>,
     format: Option<OutputFormat>,
 ) -> Result<Value> {
+    write(context, input, file, format)
+}
+
+/// Write the value returned by the previous task as text: strings as they
+/// are, and structured values as JSON.
+#[crate::task(name = "output:text", output, builtin)]
+pub fn text(
+    context: &mut Context,
+    #[bake(input)] input: Value,
+    file: Option<PathBuf>,
+) -> Result<Value> {
+    write(context, input, file, Some(OutputFormat::Text))
+}
+
+/// Write the value returned by the previous task as indented JSON.
+#[crate::task(name = "output:json", output, builtin)]
+pub fn json(
+    context: &mut Context,
+    #[bake(input)] input: Value,
+    file: Option<PathBuf>,
+) -> Result<Value> {
+    write(context, input, file, Some(OutputFormat::Json))
+}
+
+/// Write the value returned by the previous task, which must be an array, as
+/// one compact JSON value per line.
+#[crate::task(name = "output:ndjson", output, builtin)]
+pub fn ndjson(
+    context: &mut Context,
+    #[bake(input)] input: Value,
+    file: Option<PathBuf>,
+) -> Result<Value> {
+    write(context, input, file, Some(OutputFormat::Ndjson))
+}
+
+fn write(
+    context: &mut Context,
+    input: Value,
+    file: Option<PathBuf>,
+    format: Option<OutputFormat>,
+) -> Result<Value> {
     let format = format
         .or_else(|| context.default_format())
         .or_else(|| file.as_deref().and_then(inferred_format))
-        .unwrap_or(OutputFormat::Raw);
+        .unwrap_or(OutputFormat::Text);
     let contents = format_value(&input, format)?;
 
     if let Some(file) = file {
@@ -88,7 +129,13 @@ pub fn null(#[bake(input)] input: Value) -> Result<Value> {
 }
 
 pub(crate) fn builtins() -> Vec<crate::Task> {
-    vec![output_task().builtin(), null_task().builtin()]
+    vec![
+        output_task().builtin(),
+        text_task().builtin(),
+        json_task().builtin(),
+        ndjson_task().builtin(),
+        null_task().builtin(),
+    ]
 }
 
 #[cfg(test)]
@@ -97,10 +144,11 @@ mod tests {
 
     #[test]
     fn formats_have_stable_names() {
-        assert_eq!(OutputFormat::Raw.to_string(), "raw");
+        assert_eq!(OutputFormat::Text.to_string(), "text");
+        assert_eq!("text".parse::<OutputFormat>().unwrap(), OutputFormat::Text);
         assert_eq!(OutputFormat::Json.to_string(), "json");
         assert_eq!(OutputFormat::Ndjson.to_string(), "ndjson");
-        assert_eq!("raw".parse::<OutputFormat>().unwrap(), OutputFormat::Raw);
+        assert_eq!("raw".parse::<OutputFormat>().unwrap(), OutputFormat::Text);
         assert_eq!("json".parse::<OutputFormat>().unwrap(), OutputFormat::Json);
         assert_eq!(
             "ndjson".parse::<OutputFormat>().unwrap(),
@@ -115,11 +163,11 @@ mod tests {
         assert_eq!(inferred_format(Path::new("notes.csv")), None);
         assert_eq!(
             inferred_format(Path::new("notes.txt")),
-            Some(OutputFormat::Raw)
+            Some(OutputFormat::Text)
         );
         assert_eq!(
             inferred_format(Path::new("notes.text")),
-            Some(OutputFormat::Raw)
+            Some(OutputFormat::Text)
         );
         assert_eq!(
             inferred_format(Path::new("notes.ndjson")),
