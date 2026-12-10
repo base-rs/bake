@@ -154,13 +154,23 @@ Names are resolved during compilation from the defining `module_path!()`, the at
 
 Use ordinary Rust calls to compose implementation operations. Use `context.call(...)` where composition is intentionally through registered tasks, including project-defined hooks. Use `call_if_registered` for optional hooks and document when they run and which arguments they receive. Libraries can cache project-scoped discovery in `Context` when several tasks need it; the underlying API should also accept the discovered state directly.
 
+## Make side effects visible
+
+A task that acts outside the checkout, by pushing, opening pull requests, publishing, or changing repository settings, does something that is hard to undo and visible to others. Make that clear before it runs, and leave a record as it runs:
+
+- Say so in the first sentence of its description, which `cargo bake --list` shows: "Publish the remaining workspace packages, ...".
+- Log each side effect as it happens with [`tracing`](https://docs.rs/tracing), such as `tracing::info!(package = "bake", version = "0.24.0", "Published")`, so a failure partway leaves a record of what was done and what was not. Depend on `tracing` only; `bake::main()` installs [`base-console`](https://github.com/base-rs/base-console), which writes the events to stderr as text or JSON. Messages from the `log` crate's macros are not shown, so use `tracing`'s. Results stay on stdout.
+- Offer a preview only when someone would actually want to check first: the action is hard to undo and what it will do is not obvious from the command, such as which packages and versions a publish uploads, or which settings an apply changes. A task whose effect is plain from its name and arguments, such as opening one pull request, needs none.
+- When the preview would return the same result as the task, without acting, add a `#[bake(default = false)] dry: bool` option that returns the same report with each step marked as not done, such as the packages and tag a publishing task would create. When the plan differs from the result and is useful on its own, add a `:plan` companion task, as `cargo:setup:github:plan` accompanies `cargo:setup:github:apply`. Either way the preview does no external work, returns structured data so `--json` shows the exact plan, and is built by the same function as the real run, so it cannot drift from it.
+- The task acts when it runs, without an `--apply` or confirmation option.
+
 ## Name parameters and option groups for what they hold
 
 Parameter and field names become command-line options, and option group names appear in every task that flattens them, so choose them as carefully as any public interface. Follow the Base naming conventions: full words rather than abbreviations.
 
 - Name an option group after what its options describe, such as `Target`, `Profile`, or `Measurement`. Avoid abbreviated or mechanical suffixes such as `Args`, `Opts`, or `Params`; when no better noun fits, spell it out, as in `CallgrindOptions`.
 - Name a parameter for the value it holds, such as `target: Target` or `options: CallgrindOptions`. Avoid reusing the task function's name, as in `fn callgrind(callgrind: Callgrind)`: it hides the function inside its own body and makes the signature harder to read.
-- Write option names in full, in the same words as the tools they mirror, so `--package`, `--features`, and `--all-targets` mean what they mean to Cargo. Avoid abbreviations such as `--pkg` or `--feat`. Underscores become hyphens on the command line, so `all_targets` is `--all-targets`.
+- Write option names in full, in the same words as the tools they mirror, so `--package`, `--features`, and `--all-targets` mean what they mean to Cargo. Avoid abbreviations such as `--pkg` or `--feat`. The one exception is a preview option, which is `--dry` in every task, even one wrapping a tool that calls it `--dry-run`, so that it is the same across Bake tasks. Underscores become hyphens on the command line, so `all_targets` is `--all-targets`.
 - Name a `bool` option for the behavior it turns on and give it `default = false`, so the flag alone enables it, as in `--verbose` or `--all-features`.
 
 ## Consume task libraries
