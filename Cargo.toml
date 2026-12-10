@@ -68,6 +68,7 @@ serde_json.workspace = true
 linkme.workspace = true
 base-console = "0.1.1"
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
+unicode-width = "0.2.3"
 bake-macros = { version = "0.23.0", path = "crates/macros" }
 
 [dev-dependencies]

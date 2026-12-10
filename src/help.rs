@@ -320,7 +320,9 @@ fn table(text: &mut String, rows: &[(String, String)]) {
             text.push_str(&format!("  {entry}\n"));
             text.push_str(&wrap(&" ".repeat(indent), description, indent));
         } else {
-            text.push_str(&wrap(&format!("  {entry:column$}  "), description, indent));
+            // Pad by display width, which `{:width$}` does not measure.
+            let padding = " ".repeat(column - width(entry));
+            text.push_str(&wrap(&format!("  {entry}{padding}  "), description, indent));
         }
     }
 }
@@ -383,8 +385,10 @@ fn wrap(first: &str, words: &str, indent: usize) -> String {
     text
 }
 
+/// The number of terminal columns `text` occupies: two for a wide character,
+/// such as most CJK characters, and none for a combining mark.
 fn width(text: &str) -> usize {
-    text.chars().count()
+    unicode_width::UnicodeWidthStr::width(text)
 }
 
 #[cfg(test)]
@@ -521,5 +525,24 @@ Options:
             handler,
         ));
         assert!(!named.contains("[OPTIONS]") && !named.contains("Arguments:"));
+    }
+
+    #[test]
+    fn measures_wide_characters_by_their_display_width() {
+        assert_eq!(width("測定"), 4);
+        assert_eq!(width("e\u{301}"), 1);
+        let rows = [
+            ("測定".to_owned(), "Measure.".to_owned()),
+            ("abcde".to_owned(), "Five.".to_owned()),
+        ];
+        let mut text = String::new();
+        table(&mut text, &rows);
+        assert_eq!(text, "  測定   Measure.\n  abcde  Five.\n");
+        let wrapped = wrap("", &"測定 ".repeat(30), 0);
+        assert!(
+            wrapped.lines().all(|line| width(line) <= WIDTH),
+            "{wrapped}"
+        );
+        assert!(wrapped.lines().count() > 1);
     }
 }
