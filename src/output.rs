@@ -33,6 +33,14 @@ fn format_value(value: &Value, format: OutputFormat) -> Result<String> {
     Ok(output)
 }
 
+fn format_text(text: &str) -> String {
+    let mut output = text.to_owned();
+    if !output.is_empty() && !output.ends_with('\n') {
+        output.push('\n');
+    }
+    output
+}
+
 fn pretty_json(value: &Value) -> String {
     serde_json::to_string_pretty(value)
         .unwrap_or_else(|error| unreachable!("JSON values always serialize: {error}"))
@@ -109,7 +117,10 @@ fn write(
         .or_else(|| context.default_format())
         .or_else(|| file.as_deref().and_then(inferred_format))
         .unwrap_or(OutputFormat::Text);
-    let contents = format_value(&input, format)?;
+    let contents = match (format, context.previous_text()) {
+        (OutputFormat::Text, Some(text)) => format_text(text),
+        _ => format_value(&input, format)?,
+    };
 
     if let Some(file) = file {
         let path = context.root().join(file);
@@ -197,6 +208,13 @@ mod tests {
             ]))
         };
         assert_eq!(inferred_format(&path), None);
+    }
+
+    #[test]
+    fn text_forms_end_with_one_newline() {
+        assert_eq!(format_text("3 packages"), "3 packages\n");
+        assert_eq!(format_text("3 packages\n"), "3 packages\n");
+        assert_eq!(format_text(""), "");
     }
 
     #[test]

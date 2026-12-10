@@ -18,6 +18,10 @@ pub struct Context {
     root: PathBuf,
     registry: Arc<Registry>,
     previous: Value,
+    /// The previous result's text form, if its type implements `Display`.
+    previous_text: Option<String>,
+    /// The text form the running task's adapter recorded, and its call depth.
+    pending_text: Option<(usize, Option<String>)>,
     state: HashMap<TypeId, Box<dyn Any>>,
     depth: usize,
     terminal_output: String,
@@ -30,6 +34,8 @@ impl Context {
             root,
             registry,
             previous: Value::Null,
+            previous_text: None,
+            pending_text: None,
             state: HashMap::new(),
             depth: 0,
             terminal_output: String::new(),
@@ -41,6 +47,15 @@ impl Context {
     }
     pub fn previous(&self) -> &Value {
         &self.previous
+    }
+    /// The previous result's text form: its `Display` output, when the task's
+    /// result type implements `Display` and is not a [`Value`]. The `text`
+    /// output format writes it instead of the data.
+    pub fn previous_text(&self) -> Option<&str> {
+        self.previous_text.as_deref()
+    }
+    pub(crate) fn set_text(&mut self, text: Option<String>) {
+        self.pending_text = Some((self.depth, text));
     }
     /// Add user-facing output to the command result. Task diagnostics should use stderr.
     pub fn write_output(&mut self, output: &str) {
@@ -107,21 +122,31 @@ impl Context {
                 "task call depth exceeded 64; check for recursive hooks",
             ));
         }
-        let handler = self
+        let task = self
             .registry
             .tasks
             .get(&invocation.name)
-            .ok_or_else(|| Error::new(format!("unknown task {:?}", invocation.name)))?
-            .invoke;
+            .ok_or_else(|| Error::new(format!("unknown task {:?}", invocation.name)))?;
+        let (handler, handles_output) = (task.invoke, task.produces_output());
         self.depth += 1;
         // Diagnostics a task emits show which task, and which calling tasks,
         // they came from.
         let span = tracing::info_span!("task", name = %invocation.name).entered();
         let result = handler(self, &invocation.arguments);
         drop(span);
+        // Only this task's own adapter sets its text form; a task called from
+        // it recorded its own at a deeper level, already taken.
+        let text = match self.pending_text.take() {
+            Some((depth, text)) if depth == self.depth => text,
+            _ => None,
+        };
         self.depth -= 1;
         let result = result
             .map_err(|error| Error::with_source(invocation.name.clone(), error.into_source()))?;
+        // Output tasks return their input, so its text form still applies.
+        if !handles_output {
+            self.previous_text = text;
+        }
         self.previous = result.clone();
         Ok(result)
     }

@@ -291,6 +291,12 @@ fn expand(
                     use #runtime::__private::{BakeKind as _, MessageKind as _, StdKind as _};
                     (&&&#runtime::__private::Kind::of(&error)).bake_error_kind().convert(error)
                 })?;
+                let text = {
+                    #[allow(unused_imports)]
+                    use #runtime::__private::{DataText as _, DisplayText as _, ValueText as _};
+                    (&&&#runtime::__private::TextForm::of(&output)).bake_text_kind().text(&output)
+                };
+                #runtime::__private::set_text(#invocation_context, text);
                 #runtime::value(output)
             })
     };
