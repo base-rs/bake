@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add [Running Bake Tasks](context/running-tasks.md), installed with the other context, which tells scripts and coding agents to use `--json` for data and how to read errors, and recommend that tasks say how to fix what they report and return the next step when they leave work for someone else.
 - Report errors with a summary, the failing task, and its kind as fields: `task` for an unknown task, `argument` for an invalid command line, and `failure` for a task that returned an error. The error's message and causes no longer repeat the task name.
 - Make a leading `--json` mean that the whole command speaks JSON: errors are reported as newline-delimited JSON on stderr, and the chain ends with `output:json`. It no longer changes the format of an explicit output task, so `--json report output:text --file report.txt` writes text to the file and JSON to stdout. A chain ending with `null` still writes nothing.
 - Let a project task named like a built-in, `list`, `help`, `output`, or `null`, replace the built-in when tasks are discovered, as `Registry::replace` does, rather than failing discovery with a duplicate task.
