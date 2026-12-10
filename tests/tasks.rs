@@ -957,7 +957,7 @@ fn help_is_available_anywhere_in_a_tasks_arguments() {
         vec!["greet", "--excited", "--help"],
         vec!["greet", "Sam", "--repeat", "many", "--help"],
         vec!["greet", "--help", "::", "previous"],
-        vec!["--json", "greet", "--help"],
+        vec!["help", "greet"],
     ] {
         assert_eq!(run(&arguments).unwrap(), greet, "{arguments:?}");
     }
@@ -1106,4 +1106,64 @@ fn display_results_have_a_text_form() {
     assert_eq!(context.previous_text(), Some("3 packages"));
     context.call("values", &[]).unwrap();
     assert_eq!(context.previous_text(), None);
+}
+
+#[test]
+fn list_and_help_are_tasks_whose_data_describes_each_task() {
+    assert_eq!(run(&["list"]).unwrap(), run(&["--list"]).unwrap());
+    assert_eq!(run(&[]).unwrap(), run(&["list", "output:text"]).unwrap());
+
+    let listing: Value = serde_json::from_str(&run(&["--json", "--list"]).unwrap()).unwrap();
+    assert_eq!(
+        listing,
+        serde_json::from_str::<Value>(&run(&["list", "output:json"]).unwrap()).unwrap()
+    );
+    let greet = listing
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|task| task["name"] == "greet")
+        .unwrap();
+    assert_eq!(greet["parameters"][0]["name"], "name");
+    assert_eq!(greet["parameters"][0]["positional"], true);
+    assert_eq!(greet["parameters"][0]["option"], Value::Null);
+    assert_eq!(greet["parameters"][1]["option"], "--excited");
+    assert_eq!(greet["parameters"][1]["flag"], true);
+    assert_eq!(greet["parameters"][2]["default"], "1");
+    assert_eq!(greet["parameters"][2]["type"], "usize");
+
+    let measure: Value =
+        serde_json::from_str(&run(&["--json", "measure", "--help"]).unwrap()).unwrap();
+    assert_eq!(measure["name"], "measure");
+    assert_eq!(measure["summary"], "Measure a target.");
+    let package = &measure["parameters"][1];
+    assert_eq!(package["option"], "--package");
+    assert_eq!(package["help"], "Package to measure.");
+    assert_eq!(package["default"], "app");
+    assert_eq!(
+        measure,
+        serde_json::from_str::<Value>(&run(&["help", "measure", "output:json"]).unwrap()).unwrap()
+    );
+
+    assert!(
+        run(&["help", "gret"])
+            .unwrap_err()
+            .to_string()
+            .contains("did you mean \"greet\"?")
+    );
+    assert!(
+        run(&["help"])
+            .unwrap_err()
+            .to_string()
+            .contains("missing argument")
+    );
+    assert_eq!(
+        run(&["help", "help"]).unwrap(),
+        run(&["help", "--help"]).unwrap()
+    );
+    assert!(
+        run(&["help", "help"])
+            .unwrap()
+            .contains("Usage: help <task>")
+    );
 }

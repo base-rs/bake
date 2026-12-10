@@ -52,7 +52,10 @@ impl Registry {
         let mut registry = Self {
             tasks: BTreeMap::new(),
         };
-        for task in output::builtins() {
+        for task in output::builtins()
+            .into_iter()
+            .chain(crate::help::builtins())
+        {
             registry.tasks.insert(task.name.clone(), task);
         }
         registry
@@ -182,12 +185,12 @@ impl Registry {
 
     pub fn help(&self, name: Option<&str>) -> Result<String> {
         match name {
-            Some(name) => Ok(crate::help::task(self.task(name)?)),
-            None => Ok(crate::help::list(self.tasks.values())),
+            Some(name) => Ok(crate::help::task_text(self.task(name)?)),
+            None => Ok(crate::help::list_text(self.tasks.values())),
         }
     }
 
-    fn task(&self, name: &str) -> Result<&Task> {
+    pub(crate) fn task(&self, name: &str) -> Result<&Task> {
         self.tasks.get(name).ok_or_else(|| {
             let names = self.tasks.keys().map(String::as_str);
             Error::new(match crate::help::suggestion(name, names) {
@@ -240,14 +243,22 @@ impl Registry {
         } else {
             (None, tokens)
         };
-        if tokens.is_empty()
+        // The `--list` and `TASK --help` shortcuts run the `list` and `help`
+        // tasks, so their results are written like any other.
+        let listing = ["list".to_owned()];
+        let tokens = if tokens.is_empty()
             || matches!(tokens, [flag] if flag == "--list" || flag == "--help" || flag == "-h")
         {
-            return self.help(None);
-        }
+            &listing[..]
+        } else {
+            tokens
+        };
         let invocations = match self.plan(tokens)? {
             Plan::Run(invocations) => invocations,
-            Plan::Help(name) => return self.help(Some(&name)),
+            Plan::Help(name) => match self.plan(&["help".to_owned(), name])? {
+                Plan::Run(invocations) => invocations,
+                Plan::Help(_) => unreachable!("a task name is not a help flag"),
+            },
         };
         let final_task_handles_output = invocations
             .last()
@@ -572,6 +583,29 @@ mod tests {
             help
         );
         assert!(Registry::new().help(Some("missing")).is_err());
+        assert!(Registry::new().help(None).unwrap().starts_with("Tasks:\n"));
+    }
+
+    #[test]
+    fn a_replaced_help_task_receives_the_task_name() {
+        let mut registry = Registry::new();
+        registry.register(inspection_task()).unwrap();
+        registry
+            .replace(
+                "help",
+                task(
+                    "help",
+                    vec![crate::Parameter::new::<String>("topic").named()],
+                ),
+            )
+            .unwrap();
+        let error = registry
+            .run_arguments(PathBuf::from("."), &["inspect".into(), "--help".into()])
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("missing argument \"topic\""),
+            "{error}"
+        );
     }
 
     #[test]

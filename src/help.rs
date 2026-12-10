@@ -1,15 +1,148 @@
 // Released under the MIT License.
 // Copyright, 2026, by Samuel Williams.
 
-use crate::{Parameter, Task};
+use crate::{Context, Parameter, Result, Task};
+use serde::Serialize;
+use std::fmt;
 
 /// Help text wraps at this many columns.
 const WIDTH: usize = 100;
 /// Entries wider than this put their description on the following line.
 const COLUMN: usize = 40;
 
+/// A task's interface as data, as `list` and `help` return it.
+#[derive(Serialize)]
+pub(crate) struct TaskDescription {
+    name: String,
+    /// The first paragraph of the description, on one line.
+    summary: String,
+    description: String,
+    parameters: Vec<ParameterDescription>,
+}
+
+/// A parameter as data. `option` is how a named option is written on the
+/// command line; positional arguments have none.
+#[derive(Serialize)]
+struct ParameterDescription {
+    name: String,
+    option: Option<String>,
+    #[serde(rename = "type")]
+    type_name: String,
+    positional: bool,
+    required: bool,
+    repeated: bool,
+    flag: bool,
+    default: Option<String>,
+    help: Option<String>,
+}
+
+impl TaskDescription {
+    fn of(task: &Task) -> Self {
+        Self {
+            name: task.name.clone(),
+            summary: summary(&task.description),
+            description: task.description.trim().to_owned(),
+            parameters: task
+                .parameters
+                .iter()
+                .map(|parameter| ParameterDescription {
+                    name: parameter.name.clone(),
+                    option: (!parameter.positional)
+                        .then(|| format!("--{}", parameter.name.replace('_', "-"))),
+                    type_name: parameter.type_name.clone(),
+                    positional: parameter.positional,
+                    required: parameter.required,
+                    repeated: parameter.repeated,
+                    flag: parameter.flag,
+                    default: parameter.default.as_deref().map(default_value),
+                    help: Some(parameter.description.trim().to_owned())
+                        .filter(|help| !help.is_empty()),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// A default as it would be written on the command line: a string literal's
+/// value, or another default's Rust expression, such as `1` or `false`.
+fn default_value(expression: &str) -> String {
+    serde_json::from_str::<String>(expression).unwrap_or_else(|_| expression.to_owned())
+}
+
+/// Every task as data, whose text form is the task list.
+pub(crate) struct Listing {
+    tasks: Vec<TaskDescription>,
+    text: String,
+}
+
+impl Serialize for Listing {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        self.tasks.serialize(serializer)
+    }
+}
+
+impl fmt::Display for Listing {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.text)
+    }
+}
+
+/// One task as data, whose text form is its help.
+pub(crate) struct Help {
+    task: TaskDescription,
+    text: String,
+}
+
+impl Serialize for Help {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        self.task.serialize(serializer)
+    }
+}
+
+impl fmt::Display for Help {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.text)
+    }
+}
+
+/// List the tasks, with the first paragraph of each one's documentation.
+///
+/// With `--json` or `output:json`, the result is every task's name,
+/// description, and parameters.
+#[crate::task(builtin)]
+pub(crate) fn list(context: &mut Context) -> Result<Listing> {
+    let tasks = &context.registry().tasks;
+    Ok(Listing {
+        tasks: tasks.values().map(TaskDescription::of).collect(),
+        text: list_text(tasks.values()),
+    })
+}
+
+/// Show a task's documentation, usage, arguments, and options.
+///
+/// With `--json` or `output:json`, the result is the task's name,
+/// description, and parameters.
+#[crate::task(builtin)]
+pub(crate) fn help(context: &mut Context, task: String) -> Result<Help> {
+    let task = context.registry().task(&task)?;
+    Ok(Help {
+        task: TaskDescription::of(task),
+        text: task_text(task),
+    })
+}
+
+pub(crate) fn builtins() -> Vec<Task> {
+    vec![list_task().builtin(), help_task().builtin()]
+}
+
 /// List each task with the first paragraph of its description.
-pub(crate) fn list<'a>(tasks: impl Iterator<Item = &'a Task>) -> String {
+pub(crate) fn list_text<'a>(tasks: impl Iterator<Item = &'a Task>) -> String {
     let rows: Vec<_> = tasks
         .map(|task| (task.name.clone(), summary(&task.description)))
         .collect();
@@ -20,7 +153,7 @@ pub(crate) fn list<'a>(tasks: impl Iterator<Item = &'a Task>) -> String {
 }
 
 /// Describe one task: its documentation, usage, arguments, and options.
-pub(crate) fn task(task: &Task) -> String {
+pub(crate) fn task_text(task: &Task) -> String {
     let mut text = String::new();
     let description = task.description.trim();
     if !description.is_empty() {
@@ -277,7 +410,7 @@ mod tests {
             Task::new("talk", "word ".repeat(30), vec![], handler),
             Task::new(&long, "Long name.", vec![], handler),
         ];
-        let text = list(tasks.iter());
+        let text = list_text(tasks.iter());
         assert!(
             text.contains("\n  add    Add numbers together.\n"),
             "{text}"
@@ -345,7 +478,7 @@ mod tests {
             handler,
         );
         assert_eq!(
-            self::task(&task),
+            task_text(&task),
             "Measure a target.
 
 Usage: measure --profile <String> [OPTIONS] <name> [<label>] [<files>...]
@@ -363,9 +496,9 @@ Options:
 "
         );
 
-        let bare = self::task(&Task::new("bare", "", vec![], handler));
+        let bare = task_text(&Task::new("bare", "", vec![], handler));
         assert_eq!(bare, "Usage: bare\n");
-        let named = self::task(&Task::new(
+        let named = task_text(&Task::new(
             "named",
             "Named.",
             vec![Parameter::new::<String>("value").named()],

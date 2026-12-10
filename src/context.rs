@@ -42,6 +42,9 @@ impl Context {
             default_format: None,
         }
     }
+    pub(crate) fn registry(&self) -> &Registry {
+        &self.registry
+    }
     pub fn root(&self) -> &Path {
         &self.root
     }
