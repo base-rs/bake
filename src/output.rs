@@ -1,8 +1,10 @@
 // Released under the MIT License.
 // Copyright, 2026, by Samuel Williams.
 
+use crate::stream::Stream;
 use crate::{Context, Error, OutputFormat, Result, Value};
 use std::fs;
+use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -116,6 +118,11 @@ fn write(
     let format = format
         .or_else(|| file.as_deref().and_then(inferred_format))
         .unwrap_or(OutputFormat::Text);
+    if let Some(stream) = context.take_stream() {
+        write_stream(context, stream, file, format)?;
+        // The stream is used up: keeping its items would hold them all.
+        return Ok(Value::Null);
+    }
     let contents = match (format, context.previous_text()) {
         (OutputFormat::Text, Some(text)) => format_text(text),
         _ => format_value(&input, format)?,
@@ -130,6 +137,59 @@ fn write(
     }
 
     Ok(input)
+}
+
+/// Write a stream's items as they are read: one line each for `text` and
+/// `ndjson`, and one array, element by element, for `json`.
+fn write_stream(
+    context: &mut Context,
+    stream: Stream,
+    file: Option<PathBuf>,
+    format: OutputFormat,
+) -> Result<()> {
+    match file {
+        Some(file) => {
+            let path = context.root().join(file);
+            let failure =
+                |error: std::io::Error| Error::new(format!("{}: {error}", path.display()));
+            let mut writer = std::io::BufWriter::new(fs::File::create(&path).map_err(failure)?);
+            emit(stream, format, &mut |text| {
+                writer.write_all(text.as_bytes()).map_err(failure)
+            })?;
+            writer.flush().map_err(failure)
+        }
+        None => emit(stream, format, &mut |text| context.write(text)),
+    }
+}
+
+fn emit(
+    stream: Stream,
+    format: OutputFormat,
+    write: &mut dyn FnMut(&str) -> Result<()>,
+) -> Result<()> {
+    if format == OutputFormat::Json {
+        write("[")?;
+    }
+    let mut empty = true;
+    for item in stream {
+        let item = item?;
+        match format {
+            OutputFormat::Json => {
+                let indented = pretty_json(&item).replace('\n', "\n  ");
+                write(&format!("{}\n  {indented}", if empty { "" } else { "," }))?;
+            }
+            OutputFormat::Ndjson => write(&format!("{}\n", compact_json(&item)))?,
+            OutputFormat::Text => match &item {
+                Value::String(text) => write(&format_text(text))?,
+                item => write(&format!("{}\n", compact_json(item)))?,
+            },
+        }
+        empty = false;
+    }
+    if format == OutputFormat::Json {
+        write(if empty { "]\n" } else { "\n]\n" })?;
+    }
+    Ok(())
 }
 
 /// Consume a previous result without writing it.
@@ -224,5 +284,57 @@ mod tests {
         let mut context = crate::Registry::new().context(directory.path());
 
         assert!(output(&mut context, Value::Null, Some(destination), None).is_err());
+    }
+
+    fn items(values: Vec<Result<Value>>) -> Stream {
+        Box::new(values.into_iter())
+    }
+
+    /// Emit a stream into a sink that fails on its `failing`th write.
+    fn emitted(values: Vec<Result<Value>>, format: OutputFormat, failing: usize) -> Result<String> {
+        let mut text = String::new();
+        let mut writes = 0;
+        emit(items(values), format, &mut |piece| {
+            writes += 1;
+            if writes == failing {
+                return Err(Error::new("sink failed"));
+            }
+            text.push_str(piece);
+            Ok(())
+        })
+        .map(|()| text)
+    }
+
+    #[test]
+    fn emitting_a_stream_reports_item_and_write_errors() {
+        let one = || vec![Ok(Value::from(1))];
+        assert_eq!(
+            emitted(one(), OutputFormat::Json, 0).unwrap(),
+            "[\n  1\n]\n"
+        );
+        for (format, failing) in [
+            (OutputFormat::Json, 1),
+            (OutputFormat::Json, 2),
+            (OutputFormat::Json, 3),
+            (OutputFormat::Ndjson, 1),
+            (OutputFormat::Text, 1),
+        ] {
+            assert!(
+                emitted(one(), format, failing).is_err(),
+                "{format} {failing}"
+            );
+        }
+        assert!(emitted(vec![Ok(Value::from("word"))], OutputFormat::Text, 1).is_err());
+        assert!(emitted(vec![Err(Error::new("bad item"))], OutputFormat::Ndjson, 0).is_err());
+
+        let directory = tempfile::tempdir().unwrap();
+        let mut context = crate::Registry::new().context(directory.path());
+        let failure = write_stream(
+            &mut context,
+            items(vec![Err(Error::new("bad item"))]),
+            Some("items.ndjson".into()),
+            OutputFormat::Ndjson,
+        );
+        assert!(failure.unwrap_err().to_string().contains("bad item"));
     }
 }

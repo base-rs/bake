@@ -3,9 +3,11 @@
 
 use crate::error::Kind;
 use crate::registry::{Invocation, Plan};
+use crate::stream::Stream;
 use crate::{Error, Registry, Result, Value};
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -25,6 +27,15 @@ pub struct Context {
     state: HashMap<TypeId, Box<dyn Any>>,
     depth: usize,
     terminal_output: String,
+    /// Where output goes as it is written, for a command run as a process;
+    /// otherwise output is collected in `terminal_output`.
+    writer: Option<Box<dyn Write>>,
+    /// The first error writing to `writer` from `write_output`.
+    write_error: Option<Error>,
+    /// The previous result's items, when it is a stream not yet read.
+    stream: Option<Stream>,
+    /// The stream the running task's adapter recorded, and its call depth.
+    pending_stream: Option<(usize, Stream)>,
 }
 
 impl Context {
@@ -38,6 +49,10 @@ impl Context {
             state: HashMap::new(),
             depth: 0,
             terminal_output: String::new(),
+            writer: None,
+            write_error: None,
+            stream: None,
+            pending_stream: None,
         }
     }
     pub(crate) fn registry(&self) -> &Registry {
@@ -59,11 +74,51 @@ impl Context {
         self.pending_text = Some((self.depth, text));
     }
     /// Add user-facing output to the command result. Task diagnostics should use stderr.
+    ///
+    /// When the command runs as a process, output is written to stdout at
+    /// once; an error writing it fails the command when its tasks finish.
     pub fn write_output(&mut self, output: &str) {
-        self.terminal_output.push_str(output);
+        if let Err(error) = self.write(output)
+            && self.write_error.is_none()
+        {
+            self.write_error = Some(error);
+        }
     }
-    pub(crate) fn take_output(&mut self) -> String {
-        std::mem::take(&mut self.terminal_output)
+    pub(crate) fn write(&mut self, output: &str) -> Result<()> {
+        match &mut self.writer {
+            Some(writer) => writer.write_all(output.as_bytes()).map_err(Error::from),
+            None => {
+                self.terminal_output.push_str(output);
+                Ok(())
+            }
+        }
+    }
+    pub(crate) fn set_writer(&mut self, writer: Box<dyn Write>) {
+        self.writer = Some(writer);
+    }
+    /// The output collected so far, after flushing any writer and reporting
+    /// an error from writing to it.
+    pub(crate) fn take_output(&mut self) -> Result<String> {
+        if let Some(error) = self.write_error.take() {
+            return Err(error);
+        }
+        if let Some(writer) = &mut self.writer {
+            writer.flush()?;
+        }
+        Ok(std::mem::take(&mut self.terminal_output))
+    }
+    pub(crate) fn set_stream(&mut self, stream: Stream) {
+        self.pending_stream = Some((self.depth, stream));
+    }
+    pub(crate) fn take_stream(&mut self) -> Option<Stream> {
+        self.stream.take()
+    }
+    /// Read a stream left by the previous task into its result.
+    fn collect_stream(&mut self) -> Result<()> {
+        if let Some(stream) = self.stream.take() {
+            self.previous = Value::Array(stream.collect::<Result<_>>()?);
+        }
+        Ok(())
     }
     pub fn insert<State: Any>(&mut self, state: State) {
         self.state.insert(TypeId::of::<State>(), Box::new(state));
@@ -98,7 +153,10 @@ impl Context {
         if invocations.len() != 1 {
             return Err(Error::new("Context::call accepts exactly one task"));
         }
-        self.invoke(invocations.remove(0))
+        // A task called from Rust returns its whole result, even a stream.
+        self.invoke(invocations.remove(0))?;
+        self.collect_stream()?;
+        Ok(self.previous.clone())
     }
 
     /// Invoke a registered task if it exists, returning `None` when it is absent.
@@ -123,6 +181,10 @@ impl Context {
             .get(&invocation.name)
             .ok_or_else(|| Error::new(format!("unknown task {:?}", invocation.name)))?;
         let (handler, handles_output) = (task.invoke, task.produces_output());
+        // Output tasks write a stream item by item; other tasks receive it read.
+        if !handles_output {
+            self.collect_stream()?;
+        }
         self.depth += 1;
         // Diagnostics a task emits show which task, and which calling tasks,
         // they came from.
@@ -135,6 +197,10 @@ impl Context {
             Some((depth, text)) if depth == self.depth => text,
             _ => None,
         };
+        let stream = match self.pending_stream.take() {
+            Some((depth, stream)) if depth == self.depth => Some(stream),
+            _ => None,
+        };
         self.depth -= 1;
         let result = result.map_err(|error| {
             Error::with_source(invocation.name.clone(), error.into_source())
@@ -144,6 +210,9 @@ impl Context {
         if !handles_output {
             self.previous_text = text;
         }
+        // A stream is left unread until a following task needs it; an output
+        // task that wrote it has used it up.
+        self.stream = stream;
         self.previous = result.clone();
         Ok(result)
     }
@@ -157,6 +226,74 @@ mod tests {
 
     fn value_task(_: &mut Context, _: &Arguments) -> Result<Value> {
         Ok(Value::Null)
+    }
+
+    fn failing_stream() -> Stream {
+        Box::new(std::iter::once(Err(Error::new("bad item"))))
+    }
+
+    fn streaming_task(context: &mut Context, _: &Arguments) -> Result<Value> {
+        context.set_stream(failing_stream());
+        Ok(Value::Null)
+    }
+
+    struct FlushFails;
+
+    impl Write for FlushFails {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::Error::other("flush failed"))
+        }
+    }
+
+    #[test]
+    fn stream_and_writer_errors_are_reported() {
+        let mut registry = Registry::new();
+        registry
+            .register(Task::new("streaming", "Stream.", vec![], streaming_task))
+            .unwrap();
+        registry
+            .register(Task::new("value", "Value.", vec![], value_task))
+            .unwrap();
+        let mut context = registry.context(".");
+        // Collecting for a caller, or for a following task, reads the items.
+        assert!(
+            context
+                .call("streaming", &[])
+                .unwrap_err()
+                .to_string()
+                .contains("bad item")
+        );
+        context.stream = Some(failing_stream());
+        assert!(
+            context
+                .call("value", &[])
+                .unwrap_err()
+                .to_string()
+                .contains("bad item")
+        );
+
+        context.set_writer(Box::new(FlushFails));
+        context.write_output("written");
+        assert!(
+            context
+                .take_output()
+                .unwrap_err()
+                .to_string()
+                .contains("flush failed")
+        );
+        context.write_error = Some(Error::new("write failed"));
+        context.write_output("again");
+        assert!(
+            context
+                .take_output()
+                .unwrap_err()
+                .to_string()
+                .contains("write failed")
+        );
     }
 
     #[test]
@@ -174,8 +311,8 @@ mod tests {
         assert!(context.get::<String>().is_none());
 
         context.write_output("hello");
-        assert_eq!(context.take_output(), "hello");
-        assert_eq!(context.take_output(), "");
+        assert_eq!(context.take_output().unwrap(), "hello");
+        assert_eq!(context.take_output().unwrap(), "");
     }
 
     #[test]

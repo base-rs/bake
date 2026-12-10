@@ -241,12 +241,13 @@ impl Registry {
             .map(task_argument)
             .collect::<Result<_>>()?;
         let root = root_from_environment(configured_root, current_directory)?;
-        self.run_with(root, &tokens, &mut io::stdout().lock())
+        // Not a locked handle: a task's other threads may write to stdout too.
+        self.run_with(root, &tokens, Box::new(io::stdout()))
     }
 
-    fn run_with(self, root: PathBuf, tokens: &[String], writer: &mut dyn Write) -> Result<()> {
-        let output = self.run_arguments(root, tokens)?;
-        writer.write_all(output.as_bytes())?;
+    /// Run a command line, writing its output to `writer` as it is produced.
+    fn run_with(self, root: PathBuf, tokens: &[String], writer: Box<dyn Write>) -> Result<()> {
+        self.run_arguments_from(root, tokens, Some(writer))?;
         Ok(())
     }
 
@@ -254,10 +255,15 @@ impl Registry {
     /// type validation finish before any task starts. Tasks may write an output
     /// file or return captured output.
     pub fn run_arguments(self, root: impl Into<PathBuf>, tokens: &[String]) -> Result<String> {
-        self.run_arguments_from(root.into(), tokens)
+        self.run_arguments_from(root.into(), tokens, None)
     }
 
-    fn run_arguments_from(self, root: PathBuf, tokens: &[String]) -> Result<String> {
+    fn run_arguments_from(
+        self,
+        root: PathBuf,
+        tokens: &[String],
+        writer: Option<Box<dyn Write>>,
+    ) -> Result<String> {
         let (json, tokens) = match tokens.split_first() {
             Some((flag, tokens)) if flag == "--json" => (true, tokens),
             _ => (false, tokens),
@@ -295,6 +301,9 @@ impl Registry {
             _ => Some("output"),
         };
         let mut context = self.context(root);
+        if let Some(writer) = writer {
+            context.set_writer(writer);
+        }
         for invocation in invocations {
             context.invoke(invocation)?;
         }
@@ -304,7 +313,7 @@ impl Registry {
                 arguments: Arguments::default(),
             })?;
         }
-        Ok(context.take_output())
+        context.take_output()
     }
 }
 
@@ -741,13 +750,12 @@ mod tests {
             .unwrap();
         assert!(registry.run_arguments(".", &["inspect".into()]).is_err());
 
-        let mut failing_writer = FailingWriter;
         assert!(
             Registry::new()
-                .run_with(PathBuf::from("."), &[], &mut failing_writer)
+                .run_with(PathBuf::from("."), &[], Box::new(FailingWriter))
                 .is_err()
         );
-        assert!(failing_writer.flush().is_ok());
+        assert!(FailingWriter.flush().is_ok());
         assert!(
             root_from_environment(None, || Err(io::Error::other("no current directory"))).is_err()
         );

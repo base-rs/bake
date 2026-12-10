@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Stream results: a task can return an iterator whose items implement `Serialize`, and output tasks write each item as it is produced, one line each for `text` and `ndjson` and element by element for `json`, so a large result never has to fit in memory. Other following tasks and `Context::call` receive the items collected. Output is now written to stdout as it is produced rather than when the command finishes.
 - Measure help text by display width, so names and descriptions with wide characters, such as most CJK text, align and wrap correctly.
 - Show the values of parameters that take one of a fixed set of names in help, as in `--format <text|json|ndjson>`, and as `choices` in the task listing. Derive `bake::Choices` for an enum whose variants have no fields to get its `FromStr` and `Display` with kebab-case names, or implement the trait by hand.
 - Use the first paragraph of an option group field's documentation comment as its help, unless `#[bake(help = "...")]` gives other text.

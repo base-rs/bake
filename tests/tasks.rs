@@ -258,6 +258,32 @@ fn build(
     Ok(format!("{profile} {fallback:?}"))
 }
 
+static ROWS_READ: AtomicUsize = AtomicUsize::new(0);
+
+#[derive(serde::Serialize)]
+struct Row {
+    index: usize,
+    name: String,
+}
+
+/// Stream rows, counting how many were read.
+#[bake::task]
+fn rows(count: usize) -> Result<impl Iterator<Item = Row>> {
+    Ok((0..count).map(|index| {
+        ROWS_READ.fetch_add(1, Ordering::SeqCst);
+        Row {
+            index,
+            name: format!("row {index}"),
+        }
+    }))
+}
+
+/// Stream numbers and words.
+#[bake::task]
+fn mixed() -> Result<std::vec::IntoIter<Value>> {
+    Ok(vec![Value::from(1), Value::from("two")].into_iter())
+}
+
 /// A summary whose text form differs from its data.
 #[derive(serde::Serialize)]
 struct Summary {
@@ -310,6 +336,8 @@ fn registry() -> Registry {
         measure_task(),
         summary_task(),
         build_task(),
+        rows_task(),
+        mixed_task(),
         summary_data_task(),
         count_task(),
         full_task(),
@@ -1254,4 +1282,65 @@ fn help_lists_the_values_of_parameters_with_choices() {
     assert_eq!(build["parameters"][0]["type"], "BuildProfile");
     let greet: Value = serde_json::from_str(&run(&["--json", "help", "greet"]).unwrap()).unwrap();
     assert_eq!(greet["parameters"][0]["choices"], Value::Null);
+}
+
+#[test]
+fn streamed_results_are_written_item_by_item() {
+    let collected = serde_json::json!([
+        {"index": 0, "name": "row 0"},
+        {"index": 1, "name": "row 1"}
+    ]);
+    assert_eq!(
+        run(&["--json", "rows", "2"]).unwrap(),
+        format!("{}\n", serde_json::to_string_pretty(&collected).unwrap())
+    );
+    assert_eq!(run(&["rows", "0", "output:json"]).unwrap(), "[]\n");
+    assert_eq!(
+        run(&["rows", "2", "output:ndjson"]).unwrap(),
+        "{\"index\":0,\"name\":\"row 0\"}\n{\"index\":1,\"name\":\"row 1\"}\n"
+    );
+    assert_eq!(run(&["mixed"]).unwrap(), "1\ntwo\n");
+
+    // Any other following task receives the items collected.
+    assert_eq!(
+        serde_json::from_str::<Value>(&run(&["rows", "2", "previous", "output:json"]).unwrap())
+            .unwrap(),
+        collected
+    );
+    let mut context = registry().context(".");
+    assert_eq!(context.call("rows", &["2"]).unwrap(), collected);
+    assert_eq!(*context.previous(), collected);
+
+    // An output task that wrote a stream has used it up.
+    assert_eq!(
+        run(&["mixed", "output:ndjson", "output:json"]).unwrap(),
+        "1\n\"two\"\nnull\n"
+    );
+
+    // A stream is read only when written: `null` discards it unread.
+    let before = ROWS_READ.load(Ordering::SeqCst);
+    assert_eq!(run(&["rows", "1000", "null"]).unwrap(), "");
+    assert_eq!(ROWS_READ.load(Ordering::SeqCst), before);
+
+    let directory = tempfile::tempdir().unwrap();
+    registry()
+        .run_arguments(
+            directory.path(),
+            &["rows", "2", "output:ndjson", "--file", "rows.ndjson"].map(String::from),
+        )
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(directory.path().join("rows.ndjson")).unwrap(),
+        "{\"index\":0,\"name\":\"row 0\"}\n{\"index\":1,\"name\":\"row 1\"}\n"
+    );
+    let missing = registry()
+        .run_arguments(
+            directory.path(),
+            &["rows", "2", "output:json", "--file", "missing/rows.json"].map(String::from),
+        )
+        .unwrap_err();
+    assert!(
+        missing.to_string().contains("missing/rows.json"),
+        "{missing}"
+    );
 }
