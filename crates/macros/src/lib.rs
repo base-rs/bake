@@ -484,7 +484,8 @@ fn parameter(
         };
         quote!(#arguments.repeated::<#parsed_type>(#name)?)
     } else if let Some(default) = &settings.default {
-        let description = quote!(#default).to_string();
+        // Token streams print paths spaced, as `Mode :: Fast`.
+        let description = quote!(#default).to_string().replace(" :: ", "::");
         descriptor = quote!(#descriptor.default(#description));
         // String literals conveniently initialize String/PathBuf/custom types.
         // Other expressions retain the parameter's type inference (e.g. 1
@@ -512,6 +513,12 @@ fn parameter(
             "--help shows a task's help, so a named option cannot be called help",
         ));
     }
+    // Record the values a type with a fixed set of names can take.
+    let descriptor = quote!(#runtime::__private::with_choices(#descriptor, {
+        #[allow(unused_imports)]
+        use #runtime::__private::{HasChoices as _, NoChoices as _};
+        (&&#runtime::__private::ChoicesOf::<#parsed_type>::new()).bake_choices()
+    }));
     Ok(ParsedParameter {
         descriptors: quote!([#descriptor]),
         value,
@@ -610,6 +617,147 @@ fn expand_options(item: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
             }
         }
     })
+}
+
+/// Implement `bake::Choices`, `FromStr`, and `Display` for an enum whose
+/// variants have no fields, naming each value after its variant in kebab case,
+/// so the enum can be a task parameter whose help lists its values.
+///
+/// `#[bake(name = "...")]` on a variant gives it another name, and
+/// `#[bake(runtime = ::alias)]` on the enum names a renamed core dependency.
+#[proc_macro_derive(Choices, attributes(bake))]
+pub fn choices(input: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(input as DeriveInput);
+    expand_choices_or_compile_error(item).into()
+}
+
+fn expand_choices_or_compile_error(item: DeriveInput) -> proc_macro2::TokenStream {
+    match expand_choices(item) {
+        Ok(output) => output,
+        Err(error) => error.into_compile_error(),
+    }
+}
+
+fn expand_choices(item: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
+    const SHAPE: &str = "choices must be a non-generic enum whose variants have no fields";
+    if !item.generics.params.is_empty() || item.generics.where_clause.is_some() {
+        return Err(syn::Error::new_spanned(&item.generics, SHAPE));
+    }
+    let mut runtime: Path = syn::parse_quote!(::bake);
+    for attribute in item
+        .attrs
+        .iter()
+        .filter(|attribute| attribute.path().is_ident("bake"))
+    {
+        attribute.parse_nested_meta(|meta| {
+            if meta.path.is_ident("runtime") {
+                runtime = meta.value()?.parse()?;
+                Ok(())
+            } else {
+                Err(meta.error("expected runtime; names belong on variants"))
+            }
+        })?;
+    }
+    let Data::Enum(data) = &item.data else {
+        return Err(syn::Error::new_spanned(&item.ident, SHAPE));
+    };
+    if data.variants.is_empty() {
+        return Err(syn::Error::new_spanned(
+            &item.ident,
+            "choices need at least one variant",
+        ));
+    }
+    let mut variants = Vec::new();
+    let mut names = Vec::new();
+    for variant in &data.variants {
+        if !matches!(variant.fields, Fields::Unit) {
+            return Err(syn::Error::new_spanned(variant, SHAPE));
+        }
+        let mut name = None;
+        for attribute in variant
+            .attrs
+            .iter()
+            .filter(|attribute| attribute.path().is_ident("bake"))
+        {
+            attribute.parse_nested_meta(|meta| {
+                if meta.path.is_ident("name") {
+                    let value: LitStr = meta.value()?.parse()?;
+                    name = Some(value.value());
+                    Ok(())
+                } else {
+                    Err(meta.error("expected name"))
+                }
+            })?;
+        }
+        let name = name.unwrap_or_else(|| kebab_case(&variant.ident.to_string()));
+        if names.contains(&name) {
+            return Err(syn::Error::new_spanned(
+                variant,
+                format!("duplicate choice {name:?}"),
+            ));
+        }
+        variants.push(&variant.ident);
+        names.push(name);
+    }
+    let expected = match names.as_slice() {
+        [only] => only.clone(),
+        [rest @ .., last] => format!("{}, or {last}", rest.join(", ")),
+        [] => unreachable!("checked above"),
+    };
+    let message = format!("use {expected}");
+    let enumeration = &item.ident;
+    Ok(quote! {
+        impl #runtime::Choices for #enumeration {
+            fn choices() -> &'static [&'static str] {
+                &[#(#names),*]
+            }
+        }
+
+        impl ::core::str::FromStr for #enumeration {
+            type Err = #runtime::Error;
+
+            fn from_str(value: &str) -> #runtime::Result<Self> {
+                match value {
+                    #(#names => ::core::result::Result::Ok(Self::#variants),)*
+                    _ => ::core::result::Result::Err(#runtime::Error::new(::std::format!(
+                        "unknown value {value:?}; {}",
+                        #message
+                    ))),
+                }
+            }
+        }
+
+        impl ::core::fmt::Display for #enumeration {
+            fn fmt(&self, formatter: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                formatter.write_str(match self {
+                    #(Self::#variants => #names,)*
+                })
+            }
+        }
+    })
+}
+
+/// A variant name in kebab case: `ReleaseWithDebug` is `release-with-debug`,
+/// and `HttpServer` or `HTTPServer` is `http-server`.
+fn kebab_case(name: &str) -> String {
+    let characters: Vec<char> = name.chars().collect();
+    let mut kebab = String::new();
+    for (index, character) in characters.iter().enumerate() {
+        if character.is_uppercase() && index > 0 {
+            let previous = characters[index - 1];
+            let next_lowercase = characters
+                .get(index + 1)
+                .is_some_and(|next| next.is_lowercase());
+            if previous.is_lowercase()
+                || previous.is_ascii_digit()
+                || (previous.is_uppercase() && next_lowercase)
+            {
+                kebab.push('-');
+            }
+        }
+        kebab.extend(character.to_lowercase());
+    }
+    kebab
 }
 
 #[cfg(test)]

@@ -2,7 +2,8 @@
 // Copyright, 2026, by Samuel Williams.
 
 use super::{
-    expand, expand_options, expand_options_or_compile_error, expand_or_compile_error, inner_type,
+    expand, expand_choices, expand_choices_or_compile_error, expand_options,
+    expand_options_or_compile_error, expand_or_compile_error, inner_type, kebab_case,
 };
 use quote::quote;
 use syn::Type;
@@ -442,7 +443,7 @@ fn option_group_field_documentation_is_help() {
     assert!(!output.contains("Ignored"));
     assert!(!output.contains("Documented nested group"));
     assert!(
-        output.contains("(\"undocumented\") . named ()]"),
+        output.contains("(\"undocumented\") . named () ,"),
         "{output}"
     );
 }
@@ -457,4 +458,76 @@ fn field_help_is_plain_text() {
     assert_eq!(plain_text("An [unclosed link"), "An [unclosed link");
     assert_eq!(plain_text("A [label] alone"), "A [label] alone");
     assert_eq!(plain_text("[a](x) and [b](y"), "a and [b](y");
+}
+
+#[test]
+fn choices_name_variants_in_kebab_case() {
+    assert_eq!(kebab_case("Debug"), "debug");
+    assert_eq!(kebab_case("ReleaseWithDebug"), "release-with-debug");
+    assert_eq!(kebab_case("HttpServer"), "http-server");
+    assert_eq!(kebab_case("HTTPServer"), "http-server");
+    assert_eq!(kebab_case("Http2"), "http2");
+    assert_eq!(kebab_case("Ipv4Address"), "ipv4-address");
+
+    let output = expand_choices(syn::parse_quote! {
+        #[bake(runtime = ::renamed)]
+        enum Profile {
+            Debug,
+            #[bake(name = "rel")]
+            Release,
+        }
+    })
+    .unwrap()
+    .to_string();
+    assert!(
+        output.contains("impl :: renamed :: Choices for Profile"),
+        "{output}"
+    );
+    assert!(output.contains("& [\"debug\" , \"rel\"]"), "{output}");
+    assert!(output.contains("use debug, or rel"), "{output}");
+
+    let single = expand_choices(syn::parse_quote!(
+        enum Only {
+            One,
+        }
+    ))
+    .unwrap()
+    .to_string();
+    assert!(single.contains("use one"), "{single}");
+}
+
+#[test]
+fn rejects_unsupported_choices() {
+    for source in [
+        "enum Choice<T> { One(T) }",
+        "enum Choice where (): Copy { One }",
+        "struct Choice;",
+        "enum Choice {}",
+        "enum Choice { One(String) }",
+        "enum Choice { Named { value: String } }",
+        "#[bake(name = \"x\")] enum Choice { One }",
+        "enum Choice { #[bake(help = \"x\")] One }",
+        "enum Choice { #[bake(name = 1)] One }",
+        "enum Choice { #[bake(name)] One }",
+        "#[bake(runtime)] enum Choice { One }",
+        "#[bake(runtime = 42)] enum Choice { One }",
+        "enum Choice { One, #[bake(name = \"one\")] Other }",
+    ] {
+        assert!(
+            expand_choices(syn::parse_str(source).unwrap()).is_err(),
+            "{source}"
+        );
+    }
+    let failure = expand_choices_or_compile_error(syn::parse_quote!(
+        struct Choice;
+    ))
+    .to_string();
+    assert!(failure.contains("compile_error"));
+    let success = expand_choices_or_compile_error(syn::parse_quote!(
+        enum Choice {
+            One,
+        }
+    ))
+    .to_string();
+    assert!(!success.contains("compile_error"));
 }

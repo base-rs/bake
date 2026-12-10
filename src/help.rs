@@ -33,6 +33,8 @@ struct ParameterDescription {
     repeated: bool,
     flag: bool,
     default: Option<String>,
+    /// The names a value can take, when its type has a fixed set.
+    choices: Option<Vec<String>>,
     help: Option<String>,
 }
 
@@ -55,6 +57,7 @@ impl TaskDescription {
                     repeated: parameter.repeated,
                     flag: parameter.flag,
                     default: parameter.default.as_deref().map(default_value),
+                    choices: Some(parameter.choices.clone()).filter(|choices| !choices.is_empty()),
                     help: Some(parameter.description.trim().to_owned())
                         .filter(|help| !help.is_empty()),
                 })
@@ -242,7 +245,11 @@ fn distance(from: &str, to: &str) -> usize {
 fn syntax(parameter: &Parameter) -> String {
     if parameter.positional {
         let repeated = if parameter.repeated { "..." } else { "" };
-        format!("<{}: {}>{repeated}", parameter.name, parameter.type_name)
+        format!(
+            "<{}: {}>{repeated}",
+            parameter.name,
+            value_syntax(parameter)
+        )
     } else {
         option_syntax(parameter)
     }
@@ -253,9 +260,18 @@ fn option_syntax(parameter: &Parameter) -> String {
     if parameter.flag {
         format!("--{name} [<bool>]")
     } else if parameter.repeated {
-        format!("--{name} <{}>...", parameter.type_name)
+        format!("--{name} <{}>...", value_syntax(parameter))
     } else {
-        format!("--{name} <{}>", parameter.type_name)
+        format!("--{name} <{}>", value_syntax(parameter))
+    }
+}
+
+/// A parameter's values: its choices when it has a fixed set, or its type.
+fn value_syntax(parameter: &Parameter) -> String {
+    if parameter.choices.is_empty() {
+        parameter.type_name.clone()
+    } else {
+        parameter.choices.join("|")
     }
 }
 

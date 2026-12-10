@@ -10,6 +10,7 @@
 extern crate self as bake;
 
 mod arguments;
+mod choices;
 mod context;
 mod error;
 mod help;
@@ -26,6 +27,7 @@ mod text_form;
 
 #[doc(hidden)]
 pub mod __private {
+    pub use crate::choices::{ChoicesOf, HasChoices, NoChoices, with_choices};
     pub use crate::registry::{TASK_REGISTRATIONS, TaskRegistration};
     pub use crate::task_error::{BakeKind, Kind, MessageKind, StdKind};
     pub use crate::task_name::TaskName;
@@ -34,7 +36,8 @@ pub mod __private {
 }
 
 pub use arguments::Arguments;
-pub use bake_macros::{Options, task};
+pub use bake_macros::{Choices, Options, task};
+pub use choices::Choices;
 pub use context::Context;
 pub use error::{Error, Result};
 pub use options::Options;

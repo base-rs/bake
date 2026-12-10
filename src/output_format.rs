@@ -17,6 +17,12 @@ pub enum OutputFormat {
     Ndjson,
 }
 
+impl crate::Choices for OutputFormat {
+    fn choices() -> &'static [&'static str] {
+        &["text", "json", "ndjson"]
+    }
+}
+
 impl FromStr for OutputFormat {
     type Err = Error;
 
