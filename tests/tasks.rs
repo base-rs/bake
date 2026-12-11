@@ -865,10 +865,7 @@ fn default_output_task_formats_text_json_and_ndjson() {
         run(&["values", "output", "--format", "ndjson"]).unwrap(),
         "3\n5\n8\n"
     );
-    assert_eq!(
-        run(&["greet", "Sam", "output", "--format", "raw"]).unwrap(),
-        "Sam.\n"
-    );
+    assert!(run(&["greet", "Sam", "output", "--format", "raw"]).is_err());
     assert!(run(&["greet", "Sam", "output", "--format", "unknown"]).is_err());
     assert!(run(&["greet", "Sam", "output", "--format", "ndjson"]).is_err());
 }
@@ -923,6 +920,7 @@ fn input_tasks_read_files_in_the_format_they_name_or_infer() {
     write("rows.ndjson", b"{\"index\": 0}\n\n  \n{\"index\": 1}\n");
     write("notes.txt", b"First line.\nSecond line.\n");
     write("plan.data", b"[1, 2]");
+    write("plan", b"[1, 2]");
     let run = |arguments: &[&str]| -> Result<String> {
         let arguments: Vec<_> = arguments
             .iter()
@@ -943,6 +941,10 @@ fn input_tasks_read_files_in_the_format_they_name_or_infer() {
     );
     assert_eq!(
         context.call("input", &["--file", "plan.data"]).unwrap(),
+        "[1, 2]"
+    );
+    assert_eq!(
+        context.call("input", &["--file", "plan"]).unwrap(),
         "[1, 2]"
     );
     assert_eq!(
@@ -976,7 +978,7 @@ fn input_tasks_read_files_in_the_format_they_name_or_infer() {
             .call("input", &["--format", "raw"])
             .unwrap_err()
             .to_string()
-            .contains("unknown input format \"raw\"")
+            .contains("unknown value \"raw\"; use text, lines, json, or ndjson")
     );
     // NDJSON is a stream, skipping blank lines, read whole when called from Rust.
     assert_eq!(
