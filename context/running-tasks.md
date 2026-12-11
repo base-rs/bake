@@ -17,7 +17,7 @@ Read a task's first sentence before running it. A task that acts outside the che
 
 ## Read results
 
-End the chain with `:: output:json` whenever you need the result as data: standard output is then the final task's result as JSON, whatever the task. Without it, the default output prints a result's text form, which is meant for people: its `Display` output, or an outline of `key: value` lines for structured data. Do not parse it. Output never depends on whether standard output is a terminal, so ending with `:: output:json` is the reliable way to get data even when a command runs in a pseudo-terminal. The `::` ends the previous task's arguments, so the output task is never taken as one of them.
+End the chain with `:: output:json` whenever you need the result as data: standard output is then the final task's result as JSON, whatever the task. Without it, the default output prints a result's text form, which is meant for people: the `Display` output of a task that gives one, or an outline of `key: value` lines for structured data. Do not parse it. Output never depends on whether standard output is a terminal, so ending with `:: output:json` is the reliable way to get data even when a command runs in a pseudo-terminal. The `::` ends the previous task's arguments, so the output task is never taken as one of them.
 
 To give a task data, start the chain with `input:json`, `input:ndjson`, `input:lines`, or `input:text`, which read standard input, or `--file PATH`, and pass the value on: `cat rows.ndjson | cargo bake input:ndjson :: TASK`.
 

@@ -1,19 +1,24 @@
 // Released under the MIT License.
 // Copyright, 2026, by Samuel Williams.
 
-//! Converts a task function's error into [`Error`] for the generated adapter.
+//! Converts an error, a task function's or a streamed item's, into [`Error`].
 //!
-//! The adapter calls `(&&&Kind::of(&error)).bake_error_kind().convert(error)`.
-//! Method lookup tries each trait at a different reference depth, so the most
+//! The adapter calls `(&&Kind::of(&error)).bake_error_kind().convert(error)`.
+//! Method lookup tries each trait at a different reference depth, so the more
 //! specific conversion that applies is chosen at compile time:
 //!
-//! 1. [`Error`] itself is returned unchanged.
-//! 2. A [`std::error::Error`] keeps its sources.
-//! 3. Any other [`Display`] value keeps its message only.
+//! 1. An error that converts into `Box<dyn std::error::Error + Send + Sync>`
+//!    keeps its sources: [`Error`] itself, any `Send + Sync` standard error,
+//!    a boxed error, `anyhow::Error`, or a `String`. An [`Error`], boxed or
+//!    not, comes back as it is.
+//! 2. Any other error must implement [`Display`], and keeps its message only.
 
 use crate::Error;
 use std::fmt::Display;
 use std::marker::PhantomData;
+
+/// An error that keeps its sources.
+pub(crate) type BoxedError = Box<dyn std::error::Error + Send + Sync + 'static>;
 
 pub struct Kind<E>(PhantomData<E>);
 
@@ -23,25 +28,16 @@ impl<E> Kind<E> {
     }
 }
 
-pub struct Bake;
-pub struct Std;
+pub struct Sourced;
 pub struct Message;
 
-pub trait BakeKind {
-    fn bake_error_kind(&self) -> Bake {
-        Bake
+pub trait SourcedKind {
+    fn bake_error_kind(&self) -> Sourced {
+        Sourced
     }
 }
 
-impl BakeKind for &&Kind<Error> {}
-
-pub trait StdKind {
-    fn bake_error_kind(&self) -> Std {
-        Std
-    }
-}
-
-impl<E: Into<Box<dyn std::error::Error + Send + Sync + 'static>>> StdKind for &Kind<E> {}
+impl<E: Into<BoxedError>> SourcedKind for &Kind<E> {}
 
 pub trait MessageKind {
     fn bake_error_kind(&self) -> Message {
@@ -49,19 +45,10 @@ pub trait MessageKind {
     }
 }
 
-impl<E: Display> MessageKind for Kind<E> {}
+impl<E> MessageKind for Kind<E> {}
 
-impl Bake {
-    pub fn convert(self, error: Error) -> Error {
-        error
-    }
-}
-
-impl Std {
-    pub fn convert(
-        self,
-        error: impl Into<Box<dyn std::error::Error + Send + Sync + 'static>>,
-    ) -> Error {
+impl Sourced {
+    pub fn convert(self, error: impl Into<BoxedError>) -> Error {
         Error::from_boxed(error.into())
     }
 }
@@ -74,13 +61,13 @@ impl Message {
 
 #[cfg(test)]
 mod tests {
-    use super::{BakeKind as _, Kind, MessageKind as _, StdKind as _};
+    use super::{Kind, MessageKind as _, SourcedKind as _};
     use crate::Error;
 
     macro_rules! convert {
         ($error:expr) => {{
             let error = $error;
-            (&&&Kind::of(&error)).bake_error_kind().convert(error)
+            (&&Kind::of(&error)).bake_error_kind().convert(error)
         }};
     }
 

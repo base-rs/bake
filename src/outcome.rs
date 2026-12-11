@@ -5,43 +5,38 @@
 //! a stream, with its text form.
 //!
 //! The generated adapter calls
-//! `(&&&&&&ResultOf::of(&output)).bake_result_kind().outcome(output)`. As in
+//! `(&&&&ResultOf::of(&output)).bake_result_kind().outcome(output)`. As in
 //! `task_error`, method lookup tries each trait at a different reference
-//! depth, so the most specific rule that applies is chosen at compile time:
+//! depth, so the first rule that applies to the result's type is chosen at
+//! compile time. Each rule's requirements are on its `outcome` method, so a
+//! type that meets none of them is reported as missing what its rule needs:
 //!
-//! 1. An [`Iterator`] of `Result<T, E>` items, where `T` implements
-//!    `Serialize`, is a fallible stream: each `Ok` value is an item, and an
-//!    `Err` fails the command when it is read. An `E` that converts into
-//!    `Box<dyn std::error::Error + Send + Sync>`, such as `bake::Error`, any
-//!    `Send + Sync` standard error, a boxed error, `anyhow::Error`, or
-//!    `String`, keeps its sources, and a `bake::Error`, boxed or not, the task
-//!    it belongs to.
-//! 2. Any other `E` that implements [`Display`], such as an error that is not
-//!    `Send`, becomes an error with its message.
-//! 3. Any other [`Iterator`] whose items implement `Serialize` is a stream: its
-//!    items are converted as they are read, and output tasks write each one as
-//!    it arrives, so a large result never has to fit in memory.
-//! 4. A [`Value`] or a floating-point number is data: it has no text form,
-//!    even though it implements `Display`, so the `text` format writes it as
-//!    an outline, as it does a result without `Display`. (`Display` would
-//!    write `3.0` as `3`, and a `Value` as compact JSON.) An [`Outcome`],
-//!    which Bake's input tasks return, is passed on as it is.
-//! 5. Any other [`Display`] value's text form is its `Display` output.
-//! 6. Anything else is converted to a [`Value`] at once, without a text form.
+//! 1. An [`Iterator`] of `Result<T, E>` items, whose error converts into
+//!    `Box<dyn std::error::Error + Send + Sync>`, is a fallible stream: each
+//!    `Ok` value is an item, and an `Err` fails the command when it is read,
+//!    keeping its sources, as a task's own error does.
+//! 2. Any other [`Iterator`] of `Result<T, E>` items is a fallible stream
+//!    whose error must implement [`Display`], and keeps its message only.
+//! 3. Any other [`Iterator`] is a stream: its items are converted as they are
+//!    read, and output tasks write each one as it arrives, so a large result
+//!    never has to fit in memory. An [`Outcome`], which Bake's input tasks
+//!    return, is passed on as it is.
+//! 4. Anything else is a value, converted at once.
+//!
+//! Items and values must implement `Serialize`. A result has a text form only
+//! when its task is marked `#[bake::task(text)]`: its `Display` output.
 
 use crate::stream::Items;
+use crate::task_error::BoxedError;
 use crate::{Error, Result, Value};
 use serde::Serialize;
 use std::fmt::Display;
 use std::marker::PhantomData;
 
-/// An error that keeps its sources when it fails a stream.
-type BoxedError = Box<dyn std::error::Error + Send + Sync + 'static>;
-
 /// A task's result, as the following task receives it.
 pub struct Outcome {
     pub(crate) content: Content,
-    /// The result's text form, if its type implements `Display`.
+    /// The result's text form, for a task marked `#[bake::task(text)]`.
     pub(crate) text: Option<String>,
 }
 
@@ -74,6 +69,20 @@ impl Outcome {
     }
 }
 
+/// The text form of a `#[bake::task(text)]` task's result: its `Display`
+/// output.
+pub fn text_form<T: Display>(output: &T) -> String {
+    output.to_string()
+}
+
+/// A `#[bake::task(text)]` task's outcome, with its result's text form.
+pub fn with_text(outcome: Result<Outcome>, text: String) -> Result<Outcome> {
+    outcome.map(|outcome| Outcome {
+        text: Some(text),
+        ..outcome
+    })
+}
+
 pub struct ResultOf<T>(PhantomData<T>);
 
 impl<T> ResultOf<T> {
@@ -82,53 +91,43 @@ impl<T> ResultOf<T> {
     }
 }
 
-pub struct ErrorStreamed;
-pub struct MessageStreamed;
-pub struct Streamed;
+pub struct SourcedStream;
+pub struct MessageStream;
+pub struct Stream;
 pub struct Passed;
-pub struct Data;
-pub struct Shown;
+pub struct Single;
 
-pub trait ErrorStreamResult {
-    fn bake_result_kind(&self) -> ErrorStreamed {
-        ErrorStreamed
+pub trait SourcedStreamResult {
+    fn bake_result_kind(&self) -> SourcedStream {
+        SourcedStream
     }
 }
 
-impl<T, Item, E> ErrorStreamResult for &&&&&ResultOf<T>
+impl<T, Item, E> SourcedStreamResult for &&&ResultOf<T>
 where
-    T: Iterator<Item = std::result::Result<Item, E>> + 'static,
-    Item: Serialize,
+    T: Iterator<Item = std::result::Result<Item, E>>,
     E: Into<BoxedError>,
 {
 }
 
 pub trait MessageStreamResult {
-    fn bake_result_kind(&self) -> MessageStreamed {
-        MessageStreamed
+    fn bake_result_kind(&self) -> MessageStream {
+        MessageStream
     }
 }
 
-impl<T, Item, E> MessageStreamResult for &&&&ResultOf<T>
-where
-    T: Iterator<Item = std::result::Result<Item, E>> + 'static,
-    Item: Serialize,
-    E: Display,
+impl<T, Item, E> MessageStreamResult for &&ResultOf<T> where
+    T: Iterator<Item = std::result::Result<Item, E>>
 {
 }
 
 pub trait StreamResult {
-    fn bake_result_kind(&self) -> Streamed {
-        Streamed
+    fn bake_result_kind(&self) -> Stream {
+        Stream
     }
 }
 
-impl<T> StreamResult for &&&ResultOf<T>
-where
-    T: Iterator + 'static,
-    T::Item: Serialize,
-{
-}
+impl<T: Iterator> StreamResult for &ResultOf<T> {}
 
 pub trait OutcomeResult {
     fn bake_result_kind(&self) -> Passed {
@@ -136,50 +135,32 @@ pub trait OutcomeResult {
     }
 }
 
-impl OutcomeResult for &&ResultOf<Outcome> {}
-
-pub trait DataResult {
-    fn bake_result_kind(&self) -> Data {
-        Data
-    }
-}
-
-impl DataResult for &&ResultOf<Value> {}
-impl DataResult for &&ResultOf<f64> {}
-impl DataResult for &&ResultOf<f32> {}
-
-pub trait DisplayResult {
-    fn bake_result_kind(&self) -> Shown {
-        Shown
-    }
-}
-
-impl<T: Display> DisplayResult for &ResultOf<T> {}
+impl OutcomeResult for &ResultOf<Outcome> {}
 
 pub trait ValueResult {
-    fn bake_result_kind(&self) -> Data {
-        Data
+    fn bake_result_kind(&self) -> Single {
+        Single
     }
 }
 
 impl<T> ValueResult for ResultOf<T> {}
 
-impl ErrorStreamed {
+impl SourcedStream {
     pub fn outcome<T, Item, E>(self, output: T) -> Result<Outcome>
     where
         T: Iterator<Item = std::result::Result<Item, E>> + 'static,
         Item: Serialize,
         E: Into<BoxedError>,
     {
-        // A `bake::Error` comes back as it is, keeping the task it belongs to.
         Ok(Outcome::stream(Box::new(output.map(|item| {
+            // A `bake::Error` comes back as it is, keeping the task it belongs to.
             item.map_err(|error| Error::from_boxed(error.into()))
                 .and_then(crate::value)
         }))))
     }
 }
 
-impl MessageStreamed {
+impl MessageStream {
     pub fn outcome<T, Item, E>(self, output: T) -> Result<Outcome>
     where
         T: Iterator<Item = std::result::Result<Item, E>> + 'static,
@@ -193,7 +174,7 @@ impl MessageStreamed {
     }
 }
 
-impl Streamed {
+impl Stream {
     pub fn outcome<T>(self, output: T) -> Result<Outcome>
     where
         T: Iterator + 'static,
@@ -209,19 +190,9 @@ impl Passed {
     }
 }
 
-impl Data {
+impl Single {
     pub fn outcome<T: Serialize>(self, output: T) -> Result<Outcome> {
         crate::value(output).map(Outcome::value)
-    }
-}
-
-impl Shown {
-    pub fn outcome<T: Serialize + Display>(self, output: T) -> Result<Outcome> {
-        let text = output.to_string();
-        Ok(Outcome {
-            text: Some(text),
-            ..Outcome::value(crate::value(output)?)
-        })
     }
 }
 
@@ -229,23 +200,8 @@ impl Shown {
 mod tests {
     use super::*;
 
-    #[derive(Serialize)]
-    struct Report;
-
-    impl Display for Report {
-        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            formatter.write_str("3 packages")
-        }
-    }
-
-    /// A result with a text form that cannot be converted to a value.
+    /// A result that cannot be converted to a value.
     struct Broken;
-
-    impl Display for Broken {
-        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            formatter.write_str("broken")
-        }
-    }
 
     impl Serialize for Broken {
         fn serialize<S: serde::Serializer>(&self, _: S) -> std::result::Result<S::Ok, S::Error> {
@@ -258,24 +214,50 @@ mod tests {
         ($output:expr) => {{
             let output = $output;
             #[allow(clippy::needless_borrow)]
-            (&&&&&&ResultOf::of(&output))
+            (&&&&ResultOf::of(&output))
                 .bake_result_kind()
                 .outcome(output)
         }};
     }
 
+    /// An outcome's content: its value, or each of its items, or the error
+    /// they end with.
+    fn content(outcome: Result<Outcome>) -> std::result::Result<Value, String> {
+        match outcome.map_err(|error| error.to_string())?.content {
+            Content::Value(value) => Ok(value),
+            Content::Stream(items) => items
+                .collect::<Result<Vec<_>>>()
+                .map(|items| serde_json::json!({ "stream": items }))
+                .map_err(|error| error.to_string()),
+            Content::Read => unreachable!("a new outcome has not been read"),
+        }
+    }
+
     #[test]
-    fn display_values_have_a_text_form_and_data_does_not() {
-        let text = |outcome: Result<Outcome>| outcome.unwrap().text;
-        assert_eq!(text(outcome!(Report)).as_deref(), Some("3 packages"));
+    fn results_are_values_or_streams_without_a_text_form() {
+        let stream = |items: Value| Ok(serde_json::json!({ "stream": items }));
+        assert_eq!(content(outcome!(3.0_f64)), Ok(Value::from(3.0)));
+        assert_eq!(content(outcome!(vec![1, 2])), Ok(serde_json::json!([1, 2])));
+        assert_eq!(content(outcome!(1..3)), stream(serde_json::json!([1, 2])));
+        let items: Vec<Result<u64>> = vec![Ok(1), Err(Error::new("bad"))];
+        assert_eq!(content(outcome!(items.into_iter())), Err("bad".into()));
+        let items: Vec<std::result::Result<u64, std::rc::Rc<str>>> =
+            vec![Err("not sendable".into())];
         assert_eq!(
-            text(outcome!(String::from("text"))).as_deref(),
-            Some("text")
+            content(outcome!(items.into_iter())),
+            Err("not sendable".into())
         );
-        assert_eq!(text(outcome!(Value::from(3))), None);
-        assert_eq!(text(outcome!(3.0_f64)), None);
-        assert_eq!(text(outcome!(3.0_f32)), None);
-        assert_eq!(text(outcome!(vec![1, 2])), None);
-        assert!(outcome!(Broken).is_err());
+        assert!(content(outcome!(Broken)).is_err());
+        assert_eq!(outcome!(String::from("text")).unwrap().text, None);
+        let passed = outcome!(Outcome::value(Value::from(3)));
+        assert_eq!(content(passed), Ok(Value::from(3)));
+    }
+
+    #[test]
+    fn text_tasks_add_their_text_form() {
+        let text = text_form(&3.5);
+        let outcome = with_text(outcome!(3.5), text).unwrap();
+        assert_eq!(outcome.text.as_deref(), Some("3.5"));
+        assert!(with_text(outcome!(Broken), String::new()).is_err());
     }
 }

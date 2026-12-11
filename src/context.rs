@@ -61,9 +61,8 @@ impl Context {
             Content::Stream(_) | Content::Read => None,
         }
     }
-    /// The previous result's text form: its `Display` output, when the task's
-    /// result type implements `Display` and is not a [`Value`], a
-    /// floating-point number, or a stream. The `text` output format writes it
+    /// The previous result's text form: its `Display` output, when its task is
+    /// marked `#[bake::task(text)]`. The `text` output format writes it
     /// instead of the data.
     pub fn previous_text(&self) -> Option<&str> {
         self.previous.text.as_deref()

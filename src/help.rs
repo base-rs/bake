@@ -118,7 +118,7 @@ impl fmt::Display for Help {
 ///
 /// Ending the chain with `:: output:json` writes every task's name,
 /// description, and parameters.
-#[crate::task(builtin)]
+#[crate::task(text, builtin)]
 pub(crate) fn list(context: &mut Context) -> Result<Listing> {
     let tasks = &context.registry().tasks;
     Ok(Listing {
@@ -131,7 +131,7 @@ pub(crate) fn list(context: &mut Context) -> Result<Listing> {
 ///
 /// Ending the chain with `:: output:json` writes the task's name,
 /// description, and parameters.
-#[crate::task(builtin)]
+#[crate::task(text, builtin)]
 pub(crate) fn help(context: &mut Context, task: String) -> Result<Help> {
     let task = context.registry().task(&task)?;
     Ok(Help {

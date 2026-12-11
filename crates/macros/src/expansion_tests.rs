@@ -136,7 +136,7 @@ fn converts_expansion_errors_to_compile_errors() {
     .to_string();
 
     assert!(output.contains("compile_error"));
-    assert!(output.contains("expected name, runtime, output, or builtin"));
+    assert!(output.contains("expected name, runtime, output, text, or builtin"));
 }
 
 #[test]
@@ -187,12 +187,34 @@ fn output_and_previous_input_options_expand() {
     assert!(output.contains(". output ()"));
     assert!(output.contains("TASK_REGISTRATIONS"));
     assert!(output.contains("Input > :: from_context"));
-    // Fallible streams of standard errors are the most specific result kind.
-    assert!(output.contains("ErrorStreamResult"));
-    // Six references, one more than the deepest rule, so that the stream of
-    // standard errors is tried first.
+    // Fallible streams of errors that keep their sources are the most
+    // specific result kind.
+    assert!(output.contains("SourcedStreamResult"));
+    // Four references, one more than the deepest rule, so that it is tried
+    // first.
     let compact: String = output.split_whitespace().collect();
-    assert!(compact.contains("(&&&&&&::bake::__private::ResultOf::of(&__bake_output))"));
+    assert!(compact.contains("(&&&&::bake::__private::ResultOf::of(&__bake_output))"));
+    // Only a task marked `text` has a text form.
+    assert!(!output.contains("text_form"));
+    let text = expand(
+        quote!(text),
+        syn::parse_quote! {
+            fn report() -> Result<Report> { Ok(Report) }
+        },
+    )
+    .unwrap()
+    .to_string();
+    assert!(text.contains("text_form"));
+    assert!(text.contains("with_text"));
+    let both = expand(
+        quote!(output, text),
+        syn::parse_quote! {
+            fn render() -> Result<Value> { Ok(Value::Null) }
+        },
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(both.contains("cannot also be marked text"), "{both}");
     assert!(!output.contains("Parameter :: new"));
     // Whether the task reads a stream is the input type's to say.
     assert!(output.contains("READS_STREAM"));

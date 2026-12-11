@@ -35,12 +35,12 @@ pub mod __private {
     pub use crate::choices::{ChoicesOf, HasChoices, NoChoices, with_choices};
     pub use crate::input_parameter::Input;
     pub use crate::outcome::{
-        DataResult, DisplayResult, ErrorStreamResult, MessageStreamResult, Outcome, OutcomeResult,
-        ResultOf, StreamResult, ValueResult,
+        MessageStreamResult, Outcome, OutcomeResult, ResultOf, SourcedStreamResult, StreamResult,
+        ValueResult, text_form, with_text,
     };
     pub use crate::registry::{TASK_REGISTRATIONS, TaskRegistration};
     pub use crate::stream::reads_stream;
-    pub use crate::task_error::{BakeKind, Kind, MessageKind, StdKind};
+    pub use crate::task_error::{Kind, MessageKind, SourcedKind};
     pub use crate::task_name::TaskName;
 
     /// Mark a task as one of Bake's own.
