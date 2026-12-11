@@ -6,7 +6,7 @@
 
 use crate::output::inferred_format;
 use crate::stream::Items;
-use crate::{Context, Error, OutputFormat, Result, Value};
+use crate::{Context, Error, InputFormat, OutputFormat, Result, Value};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
@@ -20,11 +20,20 @@ use std::path::PathBuf;
 pub fn input(
     context: &mut Context,
     file: Option<PathBuf>,
-    format: Option<OutputFormat>,
+    format: Option<InputFormat>,
 ) -> Result<Value> {
+    // A file's extension names a format as it does for the output tasks.
     let format = format
-        .or_else(|| file.as_deref().and_then(inferred_format))
-        .unwrap_or(OutputFormat::Text);
+        .or_else(|| {
+            file.as_deref()
+                .and_then(inferred_format)
+                .map(|format| match format {
+                    OutputFormat::Text => InputFormat::Text,
+                    OutputFormat::Json => InputFormat::Json,
+                    OutputFormat::Ndjson => InputFormat::Ndjson,
+                })
+        })
+        .unwrap_or(InputFormat::Text);
     read(context, file, format)
 }
 
@@ -32,28 +41,21 @@ pub fn input(
 /// task.
 #[crate::task(name = "input:text", builtin)]
 pub fn text(context: &mut Context, file: Option<PathBuf>) -> Result<Value> {
-    read(context, file, OutputFormat::Text)
+    read(context, file, InputFormat::Text)
 }
 
 /// Read one JSON value from standard input, or from `--file PATH`, for the
 /// following task.
 #[crate::task(name = "input:json", builtin)]
 pub fn json(context: &mut Context, file: Option<PathBuf>) -> Result<Value> {
-    read(context, file, OutputFormat::Json)
+    read(context, file, InputFormat::Json)
 }
 
 /// Read standard input, or `--file PATH`, as a stream of one string per line,
 /// without its line ending, for the following tasks.
 #[crate::task(name = "input:lines", builtin)]
 pub fn lines(context: &mut Context, file: Option<PathBuf>) -> Result<Value> {
-    let (source, reader) = open(context, file)?;
-    context.set_stream(Box::new(reader.lines().enumerate().map(
-        move |(index, line)| {
-            line.map(Value::String)
-                .map_err(|error| Error::new(format!("{source}:{}: {error}", index + 1)))
-        },
-    )));
-    Ok(Value::Null)
+    read(context, file, InputFormat::Lines)
 }
 
 /// Read one JSON value per line from standard input, or from `--file PATH`,
@@ -61,10 +63,10 @@ pub fn lines(context: &mut Context, file: Option<PathBuf>) -> Result<Value> {
 /// Blank lines are skipped.
 #[crate::task(name = "input:ndjson", builtin)]
 pub fn ndjson(context: &mut Context, file: Option<PathBuf>) -> Result<Value> {
-    read(context, file, OutputFormat::Ndjson)
+    read(context, file, InputFormat::Ndjson)
 }
 
-fn read(context: &mut Context, file: Option<PathBuf>, format: OutputFormat) -> Result<Value> {
+fn read(context: &mut Context, file: Option<PathBuf>, format: InputFormat) -> Result<Value> {
     let (source, reader) = open(context, file)?;
     parse(context, source, reader, format)
 }
@@ -93,19 +95,28 @@ fn parse(
     context: &mut Context,
     source: String,
     mut reader: Box<dyn BufRead>,
-    format: OutputFormat,
+    format: InputFormat,
 ) -> Result<Value> {
     match format {
-        OutputFormat::Text => {
+        InputFormat::Text => {
             let mut text = String::new();
             reader
                 .read_to_string(&mut text)
                 .map_err(|error| Error::new(format!("{source}: {error}")))?;
             Ok(Value::String(text))
         }
-        OutputFormat::Json => serde_json::from_reader(reader)
+        InputFormat::Lines => {
+            context.set_stream(Box::new(reader.lines().enumerate().map(
+                move |(index, line)| {
+                    line.map(Value::String)
+                        .map_err(|error| Error::new(format!("{source}:{}: {error}", index + 1)))
+                },
+            )));
+            Ok(Value::Null)
+        }
+        InputFormat::Json => serde_json::from_reader(reader)
             .map_err(|error| Error::new(format!("{source}: {error}"))),
-        OutputFormat::Ndjson => {
+        InputFormat::Ndjson => {
             context.set_stream(json_lines(source, reader));
             Ok(Value::Null)
         }

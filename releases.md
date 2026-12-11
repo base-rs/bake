@@ -4,6 +4,7 @@
 
 - Let a task's `#[bake(input)]` parameter have any type that implements `Deserialize`, such as a plan read back with `input --file plan.json`, and name `bake::Stream` through an alias. A previous result that does not fit the type fails the task before it runs, naming the task. Input parameters were recognised by the names `Value` and `Stream`; references, `impl Trait`, and `_` are still rejected.
 - Give a project's own output task a streamed result read whole, as other tasks receive it; it received `null`.
+- Choose the `input` task's format with the new `bake::InputFormat`, which includes `lines`, so `input --format lines` works; it took an `OutputFormat`, which has no `lines`.
 
 ## v0.26.0
 

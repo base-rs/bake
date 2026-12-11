@@ -15,6 +15,7 @@ mod context;
 mod error;
 mod help;
 mod input;
+mod input_format;
 mod input_parameter;
 mod options;
 mod outline;
@@ -48,6 +49,7 @@ pub use bake_macros::{Choices, Options, task};
 pub use choices::Choices;
 pub use context::Context;
 pub use error::{Error, Result};
+pub use input_format::InputFormat;
 pub use options::Options;
 pub use output_format::OutputFormat;
 /// Compatibility name for [`OutputFormat`].
