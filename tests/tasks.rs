@@ -288,11 +288,14 @@ fn first(#[bake(input)] items: bake::Stream, count: usize) -> Result<Vec<Value>>
     items.take(count).collect()
 }
 
-/// Tasks in a module with an item named like a generated local, which the
-/// generated code must not resolve its own locals against.
+/// Tasks in a module with items named like the generated code's locals,
+/// which its own local bindings must neither resolve to nor shadow.
+#[allow(dead_code, non_upper_case_globals)]
 mod hygiene {
-    #[allow(dead_code, non_upper_case_globals)]
     static task: u8 = 0;
+    static output: u8 = 0;
+    static error: u8 = 0;
+    static name: u8 = 0;
 
     /// A project's own output task that passes the result on through
     /// another task called from Rust.

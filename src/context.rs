@@ -2,6 +2,7 @@
 // Copyright, 2026, by Samuel Williams.
 
 use crate::error::Kind;
+use crate::outcome::{Content, Outcome};
 use crate::registry::{Invocation, Plan};
 use crate::stream::Items;
 use crate::{Error, Registry, Result, Value};
@@ -12,17 +13,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-/// The previous task's result: a value, or a stream until it is read.
-enum Previous {
-    /// A result read whole.
-    Value(Value),
-    /// A streamed result, not yet read.
-    Stream(Items),
-    /// A streamed result that the running task has taken to read item by
-    /// item, so it cannot also be read whole.
-    Read,
-}
-
 /// Execution state shared by a chain of tasks and their nested calls.
 ///
 /// A context is synchronous and confined to its caller. No global current
@@ -30,11 +20,8 @@ enum Previous {
 pub struct Context {
     root: PathBuf,
     registry: Arc<Registry>,
-    previous: Previous,
-    /// The previous result's text form, if its type implements `Display`.
-    previous_text: Option<String>,
-    /// The text form the running task's adapter recorded, and its call depth.
-    pending_text: Option<(usize, Option<String>)>,
+    /// The previous task's outcome.
+    previous: Outcome,
     state: HashMap<TypeId, Box<dyn Any>>,
     depth: usize,
     terminal_output: String,
@@ -43,8 +30,6 @@ pub struct Context {
     writer: Option<Box<dyn Write>>,
     /// The first error writing to `writer` from `write_output`.
     write_error: Option<Error>,
-    /// The stream the running task's adapter recorded, and its call depth.
-    pending_stream: Option<(usize, Items)>,
 }
 
 impl Context {
@@ -52,15 +37,12 @@ impl Context {
         Self {
             root,
             registry,
-            previous: Previous::Value(Value::Null),
-            previous_text: None,
-            pending_text: None,
+            previous: Outcome::value(Value::Null),
             state: HashMap::new(),
             depth: 0,
             terminal_output: String::new(),
             writer: None,
             write_error: None,
-            pending_stream: None,
         }
     }
     pub(crate) fn registry(&self) -> &Registry {
@@ -74,19 +56,17 @@ impl Context {
     /// `#[bake(input)]` [`Stream`](crate::Stream) parameter does. Any other
     /// task receives a streamed result read whole, so it sees `Some`.
     pub fn previous(&self) -> Option<&Value> {
-        match &self.previous {
-            Previous::Value(value) => Some(value),
-            Previous::Stream(_) | Previous::Read => None,
+        match &self.previous.content {
+            Content::Value(value) => Some(value),
+            Content::Stream(_) | Content::Read => None,
         }
     }
     /// The previous result's text form: its `Display` output, when the task's
-    /// result type implements `Display` and is not a [`Value`]. The `text`
-    /// output format writes it instead of the data.
+    /// result type implements `Display` and is not a [`Value`], a
+    /// floating-point number, or a stream. The `text` output format writes it
+    /// instead of the data.
     pub fn previous_text(&self) -> Option<&str> {
-        self.previous_text.as_deref()
-    }
-    pub(crate) fn set_text(&mut self, text: Option<String>) {
-        self.pending_text = Some((self.depth, text));
+        self.previous.text.as_deref()
     }
     /// Add user-facing output to the command result. Task diagnostics should use stderr.
     ///
@@ -122,16 +102,13 @@ impl Context {
         }
         Ok(std::mem::take(&mut self.terminal_output))
     }
-    pub(crate) fn set_stream(&mut self, stream: Items) {
-        self.pending_stream = Some((self.depth, stream));
-    }
     /// Take the previous result's stream to read item by item, if it is one
     /// not yet read.
     pub(crate) fn take_stream(&mut self) -> Option<Items> {
-        match std::mem::replace(&mut self.previous, Previous::Read) {
-            Previous::Stream(items) => Some(items),
-            previous => {
-                self.previous = previous;
+        match std::mem::replace(&mut self.previous.content, Content::Read) {
+            Content::Stream(items) => Some(items),
+            content => {
+                self.previous.content = content;
                 None
             }
         }
@@ -141,7 +118,7 @@ impl Context {
     /// restore what it replaced.
     fn collect_stream(&mut self) -> Result<()> {
         if let Some(items) = self.take_stream() {
-            self.previous = Previous::Value(Value::Array(items.collect::<Result<_>>()?));
+            self.previous.content = Content::Value(Value::Array(items.collect::<Result<_>>()?));
         }
         Ok(())
     }
@@ -187,8 +164,8 @@ impl Context {
         }
         // A task called from Rust returns its whole result, even a stream,
         // and an error in it is the called task's failure, for the caller to
-        // report as it would any other; like any failed call, it leaves the
-        // previous result as it was.
+        // report as it would any other; the previous outcome it replaced is
+        // restored.
         let replaced = self.invoke_replacing(invocations.remove(0))?;
         if let Err(error) = self.collect_stream() {
             self.previous = replaced;
@@ -211,8 +188,8 @@ impl Context {
         self.invoke_replacing(invocation).map(drop)
     }
 
-    /// Invoke a task, returning the previous result its own replaced.
-    fn invoke_replacing(&mut self, invocation: Invocation) -> Result<Previous> {
+    /// Invoke a task, returning the previous outcome its own replaced.
+    fn invoke_replacing(&mut self, invocation: Invocation) -> Result<Outcome> {
         if self.depth >= 64 {
             return Err(Error::new(
                 "task call depth exceeded 64; check for recursive hooks",
@@ -223,7 +200,7 @@ impl Context {
             .tasks
             .get(&invocation.name)
             .ok_or_else(|| Error::new(format!("unknown task {:?}", invocation.name)))?;
-        let (handler, is_output) = (task.invoke, task.is_output());
+        let (handler, is_output) = (task.handler, task.is_output());
         // Tasks that read a stream, such as the built-in output tasks, receive
         // it unread; other tasks, including a project's own output tasks,
         // receive it read.
@@ -234,22 +211,12 @@ impl Context {
         // Diagnostics a task emits show which task, and which calling tasks,
         // they came from.
         let span = tracing::info_span!("task", name = %invocation.name).entered();
-        let result = handler(self, &invocation.arguments);
+        let result = handler.invoke(self, &invocation.arguments);
         drop(span);
-        // Only this task's own adapter sets its text form; a task called from
-        // it recorded its own at a deeper level, already taken.
-        let text = match self.pending_text.take() {
-            Some((depth, text)) if depth == self.depth => text,
-            _ => None,
-        };
-        let stream = match self.pending_stream.take() {
-            Some((depth, stream)) if depth == self.depth => Some(stream),
-            _ => None,
-        };
         self.depth -= 1;
         // A streamed item's error that reached this task stays with the task
         // that produced it.
-        let result = result.map_err(|error| {
+        let mut outcome = result.map_err(|error| {
             if error.owned() {
                 return error;
             }
@@ -257,22 +224,19 @@ impl Context {
                 .with_kind(Kind::Failure, Some(&invocation.name))
         })?;
         // Output tasks return their input, so its text form still applies.
-        if !is_output {
-            self.previous_text = text;
+        if is_output {
+            outcome.text = self.previous.text.clone();
         }
         // A stream is left unread until a following task needs it; an output
         // task that wrote it has used it up. An item's error belongs to this
         // task, wherever it is read.
-        let previous = match stream {
-            Some(items) => {
-                let name = invocation.name.clone();
-                Previous::Stream(Box::new(
-                    items.map(move |item| item.map_err(|error| error.produced_by(&name))),
-                ))
-            }
-            None => Previous::Value(result),
-        };
-        Ok(std::mem::replace(&mut self.previous, previous))
+        if let Content::Stream(items) = outcome.content {
+            let name = invocation.name.clone();
+            outcome.content = Content::Stream(Box::new(
+                items.map(move |item| item.map_err(|error| error.produced_by(&name))),
+            ));
+        }
+        Ok(std::mem::replace(&mut self.previous, outcome))
     }
 }
 
@@ -290,9 +254,8 @@ mod tests {
         Box::new(std::iter::once(Err(Error::new("bad item"))))
     }
 
-    fn streaming_task(context: &mut Context, _: &Arguments) -> Result<Value> {
-        context.set_stream(failing_stream());
-        Ok(Value::Null)
+    fn streaming_task(_: &mut Context, _: &Arguments) -> Result<Outcome> {
+        Ok(Outcome::stream(failing_stream()))
     }
 
     struct FlushFails;
@@ -311,7 +274,12 @@ mod tests {
     fn stream_and_writer_errors_are_reported() {
         let mut registry = Registry::new();
         registry
-            .register(Task::new("streaming", "Stream.", vec![], streaming_task))
+            .register(Task::generated(
+                "streaming",
+                "Stream.",
+                vec![],
+                streaming_task,
+            ))
             .unwrap();
         registry
             .register(Task::new("value", "Value.", vec![], value_task))
@@ -325,7 +293,24 @@ mod tests {
                 .to_string()
                 .contains("bad item")
         );
-        context.previous = Previous::Stream(failing_stream());
+        context.previous = Outcome::stream(failing_stream());
+        assert!(
+            context
+                .call("value", &[])
+                .unwrap_err()
+                .to_string()
+                .contains("bad item")
+        );
+        // A stream that fails as the call reads it restores the previous
+        // result, with its text form.
+        context.previous = Outcome {
+            text: Some("3 packages".to_owned()),
+            ..Outcome::value(Value::from(3))
+        };
+        assert!(context.call("streaming", &[]).is_err());
+        assert_eq!(context.previous(), Some(&Value::from(3)));
+        assert_eq!(context.previous_text(), Some("3 packages"));
+        context.previous = Outcome::stream(failing_stream());
         assert!(
             context
                 .call("value", &[])
@@ -368,7 +353,7 @@ mod tests {
         let failure = |arguments: &[&str]| {
             let mut registry = Registry::new();
             for task in [
-                Task::new("streaming", "Stream.", vec![], streaming_task),
+                Task::generated("streaming", "Stream.", vec![], streaming_task),
                 Task::new("relay", "Call streaming.", vec![], relay_task),
                 Task::new("value", "Value.", vec![], value_task),
                 Task::new("write", "Write.", vec![], output_task)

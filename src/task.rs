@@ -1,6 +1,7 @@
 // Released under the MIT License.
 // Copyright, 2026, by Samuel Williams.
 
+use crate::outcome::Outcome;
 use crate::{Arguments, Context, Parameter, Result, Value};
 
 /// A function's command metadata and generated invocation adapter.
@@ -8,7 +9,7 @@ pub struct Task {
     pub(crate) name: String,
     pub(crate) description: String,
     pub(crate) parameters: Vec<Parameter>,
-    pub(crate) invoke: fn(&mut Context, &Arguments) -> Result<Value>,
+    pub(crate) handler: Handler,
     pub(crate) output: bool,
     pub(crate) reads_stream: bool,
     pub(crate) builtin: bool,
@@ -21,11 +22,41 @@ impl Task {
         parameters: Vec<Parameter>,
         invoke: fn(&mut Context, &Arguments) -> Result<Value>,
     ) -> Self {
-        Self {
-            name: name.into(),
-            description: description.into(),
+        Self::with_handler(
+            name.into(),
+            description.into(),
             parameters,
-            invoke,
+            Handler::Value(invoke),
+        )
+    }
+
+    /// A task whose generated adapter returns its outcome: its result, and
+    /// the result's text form.
+    pub(crate) fn generated(
+        name: impl Into<String>,
+        description: impl Into<String>,
+        parameters: Vec<Parameter>,
+        invoke: fn(&mut Context, &Arguments) -> Result<Outcome>,
+    ) -> Self {
+        Self::with_handler(
+            name.into(),
+            description.into(),
+            parameters,
+            Handler::Outcome(invoke),
+        )
+    }
+
+    fn with_handler(
+        name: String,
+        description: String,
+        parameters: Vec<Parameter>,
+        handler: Handler,
+    ) -> Self {
+        Self {
+            name,
+            description,
+            parameters,
+            handler,
             output: false,
             reads_stream: false,
             builtin: false,
@@ -71,6 +102,23 @@ impl Task {
     }
 }
 
+/// How a task runs: a function written by hand returns a value, and a
+/// generated adapter its outcome.
+#[derive(Clone, Copy)]
+pub(crate) enum Handler {
+    Value(fn(&mut Context, &Arguments) -> Result<Value>),
+    Outcome(fn(&mut Context, &Arguments) -> Result<Outcome>),
+}
+
+impl Handler {
+    pub(crate) fn invoke(self, context: &mut Context, arguments: &Arguments) -> Result<Outcome> {
+        match self {
+            Self::Value(invoke) => invoke(context, arguments).map(Outcome::value),
+            Self::Outcome(invoke) => invoke(context, arguments),
+        }
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -90,7 +138,9 @@ pub(crate) mod tests {
         assert!(!task.is_output());
 
         let mut context = crate::Registry::new().context(".");
-        (task.invoke)(&mut context, &Arguments::default()).unwrap();
+        task.handler
+            .invoke(&mut context, &Arguments::default())
+            .unwrap();
 
         let output_task = task.output();
         assert!(output_task.is_output());
