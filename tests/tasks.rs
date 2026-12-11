@@ -293,6 +293,13 @@ mod hygiene {
     #[allow(dead_code, non_upper_case_globals)]
     static task: u8 = 0;
 
+    /// A project's own output task that passes the result on through
+    /// another task called from Rust.
+    #[bake::task(output)]
+    pub fn relay(context: &mut bake::Context) -> bake::Result<bake::Value> {
+        context.call("pass", &[])
+    }
+
     /// A project's own output task, counting the items of the result.
     #[bake::task(output)]
     pub fn tally(#[bake(input)] numbers: Vec<u64>) -> bake::Result<usize> {
@@ -436,6 +443,7 @@ fn registry() -> Registry {
         pass_task(),
         describe_task(),
         hygiene::tally_task(),
+        hygiene::relay_task(),
         double_task(),
         join_task(),
     ] {
@@ -1078,6 +1086,14 @@ fn fallible_streams_fail_at_their_first_error() {
             "{arguments:?}"
         );
     }
+    // A project's output task receives the result read whole, so an item's
+    // error stays the producer's even when the task calls another.
+    assert_eq!(
+        run(&["fallible", "3", "1", "::", "hygiene:relay"])
+            .unwrap_err()
+            .to_string(),
+        "fallible: number 1 failed"
+    );
     let mut context = registry().context(".");
     assert_eq!(
         context

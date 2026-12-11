@@ -153,9 +153,11 @@ impl Context {
         if invocations.len() != 1 {
             return Err(Error::new("Context::call accepts exactly one task"));
         }
-        // A task called from Rust returns its whole result, even a stream.
+        // A task called from Rust returns its whole result, even a stream,
+        // and an error in it is the called task's failure, for the caller to
+        // report as it would any other.
         self.invoke(invocations.remove(0))?;
-        self.collect_stream()?;
+        self.collect_stream().map_err(Error::disowned)?;
         Ok(self.previous.clone())
     }
 
@@ -218,13 +220,11 @@ impl Context {
             self.previous_text = text;
         }
         // A stream is left unread until a following task needs it; an output
-        // task that wrote it has used it up.
-        // An item's error belongs to this task, wherever it is read; from a
-        // command-line task, it is reported against it as it is.
-        let owned = self.depth == 0;
+        // task that wrote it has used it up. An item's error belongs to this
+        // task, wherever it is read.
         self.stream = stream.map(|items| -> Items {
             let name = invocation.name.clone();
-            Box::new(items.map(move |item| item.map_err(|error| error.produced_by(&name, owned))))
+            Box::new(items.map(move |item| item.map_err(|error| error.produced_by(&name))))
         });
         self.previous = result.clone();
         Ok(result)

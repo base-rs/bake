@@ -13,16 +13,27 @@ use serde::de::DeserializeOwned;
 /// deserialized: [`Value`](crate::Value) as it is, or a type of the task's
 /// own, such as a saved plan, so a result that does not fit fails the task
 /// before it runs. A [`Stream<T>`](crate::Stream) receives it item by item.
-/// It is not for other crates to implement: with the implementation for every
-/// `Deserialize` type, deriving `Deserialize` for a type that implemented it
-/// would conflict.
-pub trait Input: Sized {
+/// It is sealed: with the implementation for every `Deserialize` type,
+/// deriving `Deserialize` for a type that implemented it would conflict, and
+/// an implementation that claimed to read a stream without taking it would
+/// leave it unread for tasks called from the task's body.
+pub trait Input: Sized + sealed::Sealed {
     /// Whether the task reads a streamed result unread, item by item, rather
     /// than read whole first.
     const READS_STREAM: bool = false;
 
     /// Take the previous result from `context`.
     fn from_context(context: &mut Context) -> Result<Self>;
+}
+
+mod sealed {
+    use serde::de::DeserializeOwned;
+
+    /// Only bake implements `Input`.
+    pub trait Sealed {}
+
+    impl<T: DeserializeOwned> Sealed for T {}
+    impl<T> Sealed for crate::Stream<T> {}
 }
 
 impl<T: DeserializeOwned> Input for T {
