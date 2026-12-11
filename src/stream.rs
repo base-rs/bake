@@ -8,11 +8,12 @@
 //!
 //! 1. An [`Iterator`] of `Result<T, E>` items, where `T` implements
 //!    `Serialize`, is a fallible stream: each `Ok` value is an item, and an
-//!    `Err` fails the command when it is read. An `E` that implements
-//!    [`std::error::Error`], such as `bake::Error` or `std::io::Error`, keeps
-//!    its sources, and a `bake::Error` the task it belongs to.
+//!    `Err` fails the command when it is read. An `E` that converts into
+//!    `Box<dyn std::error::Error + Send + Sync>`, such as `bake::Error`, any
+//!    `Send + Sync` standard error, a boxed error, `anyhow::Error`, or
+//!    `String`, keeps its sources, and a `bake::Error` the task it belongs to.
 //! 2. Any other `E` that implements [`Display`](std::fmt::Display), such as
-//!    `String`, becomes an error with its message.
+//!    an error that is not `Send`, becomes an error with its message.
 //! 3. Any other [`Iterator`] whose items implement `Serialize` is a stream: its
 //!    items are converted as they are read, and output tasks write each one as
 //!    it arrives, so a large result never has to fit in memory.
@@ -26,6 +27,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::fmt;
 use std::marker::PhantomData;
+
+/// An error that keeps its sources when it fails a stream.
+type BoxedError = Box<dyn std::error::Error + Send + Sync + 'static>;
 
 /// The items of a streamed result, converted as they are read.
 pub(crate) type Items = Box<dyn Iterator<Item = Result<Value>>>;
@@ -118,7 +122,7 @@ impl<T, Item, E> ErrorStreamResult for &&&ResultOf<T>
 where
     T: Iterator<Item = std::result::Result<Item, E>> + 'static,
     Item: Serialize,
-    E: std::error::Error + Send + Sync + 'static,
+    E: Into<BoxedError>,
 {
 }
 
@@ -162,12 +166,13 @@ impl ErrorStreamed {
     where
         T: Iterator<Item = std::result::Result<Item, E>> + 'static,
         Item: Serialize,
-        E: std::error::Error + Send + Sync + 'static,
+        E: Into<BoxedError>,
     {
         // A `bake::Error` comes back as it is, keeping the task it belongs to.
-        context.set_stream(Box::new(
-            output.map(|item| item.map_err(Error::from_error).and_then(crate::value)),
-        ));
+        context.set_stream(Box::new(output.map(|item| {
+            item.map_err(|error| Error::from_boxed(error.into()))
+                .and_then(crate::value)
+        })));
         Ok(Value::Null)
     }
 }

@@ -371,12 +371,50 @@ fn messages(
     }))
 }
 
+/// Stream `count` numbers, failing at `failing` with a message that cannot be
+/// sent between threads.
+#[bake::task]
+fn unsendable(
+    count: u64,
+    failing: u64,
+) -> Result<impl Iterator<Item = std::result::Result<u64, std::rc::Rc<str>>>> {
+    Ok((0..count).map(move |number| {
+        if number == failing {
+            Err(std::rc::Rc::from(format!("number {number} stays here")))
+        } else {
+            Ok(number)
+        }
+    }))
+}
+
 /// Stream `count` numbers, failing at `failing` with an I/O error.
 #[bake::task]
 fn reads(count: u64, failing: u64) -> Result<impl Iterator<Item = std::io::Result<u64>>> {
     Ok((0..count).map(move |number| {
         if number == failing {
-            Err(std::io::Error::other(format!("read {number} failed")))
+            Err(std::io::Error::other(Error::with_source(
+                format!("read {number} failed"),
+                std::io::Error::other("disk gone"),
+            )))
+        } else {
+            Ok(number)
+        }
+    }))
+}
+
+/// Stream `count` numbers, failing at `failing` with a boxed error.
+#[bake::task]
+fn boxed(
+    count: u64,
+    failing: u64,
+) -> Result<impl Iterator<Item = std::result::Result<u64, Box<dyn std::error::Error + Send + Sync>>>>
+{
+    Ok((0..count).map(move |number| {
+        if number == failing {
+            Err(Box::new(std::io::Error::other(Error::with_source(
+                "boxed",
+                std::io::Error::other("cause"),
+            ))) as Box<dyn std::error::Error + Send + Sync>)
         } else {
             Ok(number)
         }
@@ -491,6 +529,8 @@ fn registry() -> Registry {
         peek_task(),
         messages_task(),
         reads_task(),
+        boxed_task(),
+        unsendable_task(),
         describe_task(),
         hygiene::tally_task(),
         hygiene::relay_task(),
@@ -1161,8 +1201,9 @@ fn typed_streams_filter_items_and_pass_on_errors() {
 
 #[test]
 fn streams_of_any_error_type_fail_at_their_first_error() {
-    // An error type that only implements `Display` fails with its message,
-    // rather than streaming `{"Err": ...}` as data.
+    // A `String` error fails with its message, rather than streaming
+    // `{"Err": ...}` as data, and so does any other error that only implements
+    // `Display`.
     assert_eq!(data(&["messages", "3", "9"]), serde_json::json!([0, 1, 2]));
     assert_eq!(
         run(&["messages", "3", "1", "::", "output:ndjson"])
@@ -1170,13 +1211,29 @@ fn streams_of_any_error_type_fail_at_their_first_error() {
             .to_string(),
         "messages: number 1 is unwelcome"
     );
-    // A standard error keeps its message, read through a filter too.
     assert_eq!(
-        run(&["reads", "3", "2", "::", "pass", "::", "output:ndjson"])
-            .unwrap_err()
-            .to_string(),
-        "reads: read 2 failed"
+        run(&["unsendable", "3", "1"]).unwrap_err().to_string(),
+        "unsendable: number 1 stays here"
     );
+    // A standard error, or a boxed one, keeps its sources, read through a
+    // filter too.
+    let sources = |error: &Error| {
+        let mut count = 0;
+        let mut source = std::error::Error::source(error);
+        while let Some(error) = source {
+            count += 1;
+            source = error.source();
+        }
+        count
+    };
+    let read = run(&["reads", "3", "2", "::", "pass", "::", "output:ndjson"]).unwrap_err();
+    assert_eq!(read.to_string(), "reads: read 2 failed: disk gone");
+    // The task, then the standard error and its cause: a message alone would
+    // have one source.
+    assert_eq!(sources(&read), 2, "{read:?}");
+    let boxed = run(&["boxed", "3", "0"]).unwrap_err();
+    assert_eq!(boxed.to_string(), "boxed: boxed: cause");
+    assert_eq!(sources(&boxed), 2, "{boxed:?}");
 }
 
 #[test]

@@ -91,7 +91,12 @@ impl Error {
 
     /// Wrap another error, keeping its message and its sources.
     pub fn from_error(error: impl std::error::Error + Send + Sync + 'static) -> Self {
-        let error: Source = Box::new(error);
+        Self::from_boxed(Box::new(error))
+    }
+
+    /// Wrap a boxed error, keeping its message and its sources: a boxed
+    /// `bake::Error` comes back as it is.
+    pub(crate) fn from_boxed(error: Source) -> Self {
         match error.downcast::<Self>() {
             Ok(error) => *error,
             Err(error) => Self {
