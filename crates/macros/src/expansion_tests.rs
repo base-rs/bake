@@ -33,6 +33,9 @@ fn rejects_unsupported_signatures() {
         "fn example(#[bake(input)] value: String) {}",
         "fn example(#[bake(input)] value: Value<>) {}",
         "fn example(#[bake(input)] first: Value, #[bake(input)] second: Value) {}",
+        "fn example(#[bake(input)] first: Stream, #[bake(input)] second: Value) {}",
+        "fn example(#[bake(input)] items: &Stream) {}",
+        "fn example(#[bake(input, named)] items: Stream<Row>) {}",
         "fn example(#[bake(input, named)] value: Value) {}",
         "fn example(#[bake(positional)] value: String) {}",
         "fn example(#[bake(named, positional)] values: Vec<String>) {}",
@@ -182,6 +185,17 @@ fn output_and_previous_input_options_expand() {
     assert!(output.contains("TASK_REGISTRATIONS"));
     assert!(output.contains("previous"));
     assert!(!output.contains("Parameter :: new"));
+    assert!(!output.contains("reads_stream"));
+    let streaming = expand(
+        quote!(),
+        syn::parse_quote! {
+            fn keep(#[bake(input)] items: bake::Stream<Row>) -> Result<Vec<Row>> { items.collect() }
+        },
+    )
+    .unwrap()
+    .to_string();
+    assert!(streaming.contains("stream_input"));
+    assert!(streaming.contains("reads_stream"));
     assert!(
         expand(
             quote!(output, output),

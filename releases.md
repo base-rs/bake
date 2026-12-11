@@ -3,6 +3,9 @@
 ## Unreleased
 
 - Add the built-in `input`, `input:text`, `input:json`, and `input:ndjson` tasks, the counterparts of the output tasks: they read standard input, or `--file PATH`, as text, one JSON value, or a stream of one JSON value per line, and pass it to the following task, so saved results can be read back and data piped into a chain.
+- Let a task read the previous result item by item with a `#[bake(input)] items: bake::Stream<T>` parameter, which deserializes each item into `T`, `bake::Value` by default, as it is read, so a chain of tasks processes a stream with flat memory. A stream reaches such a task unread, an array as its elements, and `null` as no items.
+- Let a task stream fallible items by returning an iterator of `bake::Result` items: each `Ok` value is an item, and an `Err` fails the command when it is read. An item's error, including one from reading `input:ndjson`, is now reported against the task that produced the stream, rather than the task that read it.
+- Add the built-in `input:lines` task, which reads standard input, or `--file PATH`, as a stream of one string per line.
 
 ## v0.25.0
 

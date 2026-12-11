@@ -32,7 +32,9 @@ mod text_form;
 pub mod __private {
     pub use crate::choices::{ChoicesOf, HasChoices, NoChoices, with_choices};
     pub use crate::registry::{TASK_REGISTRATIONS, TaskRegistration};
-    pub use crate::stream::{ResultOf, StreamResult, ValueResult};
+    pub use crate::stream::{
+        FallibleStreamResult, ResultOf, StreamResult, ValueResult, reads_stream, stream_input,
+    };
     pub use crate::task_error::{BakeKind, Kind, MessageKind, StdKind};
     pub use crate::task_name::TaskName;
     pub use crate::text_form::{DataText, DisplayText, TextForm, ValueText, set as set_text};
@@ -52,6 +54,7 @@ pub use parameter::Parameter;
 pub use process::main;
 pub use registry::Registry;
 pub use serde_json::Value;
+pub use stream::Stream;
 pub use task::Task;
 
 /// Convert a task's output into the shared, serializable result format.

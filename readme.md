@@ -68,6 +68,7 @@ fn main() -> ExitCode {
 | `#[bake(default = false)] verbose: bool` | `--verbose`, `--verbose true` or `--verbose false` |
 | `context: &mut Context` | Injected execution context, omitted from command-line arguments |
 | `#[bake(input)] input: Value` | Injected result from the preceding task in a chain |
+| `#[bake(input)] items: Stream<T>` | The preceding task's result read item by item, each deserialized into `T`, which defaults to `Value` |
 | `#[bake(flatten)] target: Target` | The named options of a `#[derive(bake::Options)]` group |
 
 Values implement `FromStr`, with a displayable error. Custom argument types can implement that trait. For a parameter that takes one of a fixed set of names, derive `bake::Choices` for an enum whose variants have no fields: it implements `FromStr` and `Display` with each variant's name in kebab case, and help shows the names, as in `--profile <debug|release>`. Defaults other than string literals must produce the parameter's type. Defaults are evaluated when invoking the task. Parameter help comes from `#[bake(help = "...")]`; task help comes from Rust documentation comments, and `--list` shows the first paragraph of each. `--list` and `TASK --help` are shortcuts for the built-in `list` and `help TASK` tasks, whose results are data with a text form: `cargo bake list :: output:json` gives every task's name, description, and parameters, including each parameter's type, default as written on the command line, and command-line option, for scripts and agents. An explicitly marked `#[bake(context)]` parameter may have another name.
@@ -103,6 +104,23 @@ Task functions return `Result<Output, Error>` where `Output` implements `serde::
 
 A task can stream a large result by returning an iterator whose items implement `Serialize`, such as `Result<impl Iterator<Item = Row>>`. Output tasks write each item as it is produced, without holding the whole result: for `text`, a string item as it is and any other item as one line of JSON, so a stream of strings prints plain lines such as log lines; for `ndjson`, exactly one line of JSON per item; and for `json`, an array written element by element. Use `ndjson` when each item must be one line, since a string item can contain line breaks. Any other following task, or a caller using `Context::call`, receives the items collected into an array. An output task that writes a stream uses it up, so a task after it receives `null`, and `null` discards a stream without reading it.
 
+A task reads a stream item by item with a `#[bake(input)] items: bake::Stream<T>` parameter, which yields `bake::Result<T>`: a stream arrives unread, an array as its elements, and `null`, as at the start of a chain, as no items, while any other result is an error. Each item is deserialized into `T` as it is read, and one that does not fit is an error naming the task and the item. A task that returns an iterator of `bake::Result` items streams each `Ok` value and fails the command at the first `Err` that is read, so a filter passes its input's errors on and memory stays flat from one end of the chain to the other. Wherever it is read, an item's error is reported against the task that produced the stream, as long as the tasks it passes through return it as a `bake::Error`, rather than converting it to another error type:
+
+```rust
+#[bake::task]
+fn errors(
+    #[bake(input)] events: bake::Stream<Event>,
+) -> bake::Result<impl Iterator<Item = bake::Result<Event>>> {
+    Ok(events.filter(|event| event.as_ref().map_or(true, |event| event.level == "error")))
+}
+```
+
+```sh
+cargo bake input:ndjson --file events.ndjson :: errors :: output:ndjson
+```
+
+A task with a `bake::Value` input still receives a stream read into an array, and `Context::call` returns a streamed result as an array. Inside a task that reads a stream, `Context::previous()` is `null`, since the items are in the stream, and items it does not read are not read at all, so their errors are not reported, as with `head`.
+
 The built-in `output` task also works in a chain. Its input is the previous task's result, and it returns that result for further processing:
 
 ```sh
@@ -112,7 +130,7 @@ cargo bake releases:notes Unreleased output --file notes.txt
 
 Use `--format text`, `--format json`, or `--format ndjson`, or the shorthand tasks `output:text`, `output:json`, and `output:ndjson`, which also accept `--file`: `cargo bake values output:ndjson`. Output tasks return their input, so `output:text --file report.txt output:json` writes both. `raw` is accepted as the former name of `text`. JSON and NDJSON file extensions also select a format, and text is the default for other file extensions. Output files are relative to the project root, and their parent directories must exist. The `null` task consumes a result without printing it. Mark a custom task with `#[bake::task(output)]` if it handles output, or replace the default formatter by defining a task named `output`, which discovery uses in place of the built-in, or with `registry.replace("output", custom_output_task())`. A project task named `list` or `help` replaces those built-ins the same way.
 
-The built-in input tasks are their counterparts: `input:text`, `input:json`, and `input:ndjson` read standard input, or `--file PATH`, until its end, and return it for the following task: the whole input as a string, one JSON value, or a stream of one JSON value per line, skipping blank lines, so a large file is processed item by item. `input` infers the format from a JSON or NDJSON file extension and otherwise reads text, or takes `--format`. A saved result can be read back later, and Bake can take data in a pipeline:
+The built-in input tasks are their counterparts: `input:text`, `input:lines`, `input:json`, and `input:ndjson` read standard input, or `--file PATH`, until its end, and return it for the following task: the whole input as a string, a stream of one string per line without its line ending, one JSON value, or a stream of one JSON value per line, skipping blank lines, so a large file is processed item by item. `input` infers the format from a JSON or NDJSON file extension and otherwise reads text, or takes `--format`. A saved result can be read back later, and Bake can take data in a pipeline:
 
 ```sh
 cargo bake cargo:setup:github:plan :: output:json --file plan.json
