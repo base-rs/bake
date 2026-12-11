@@ -11,7 +11,8 @@
 //!    `Err` fails the command when it is read. An `E` that converts into
 //!    `Box<dyn std::error::Error + Send + Sync>`, such as `bake::Error`, any
 //!    `Send + Sync` standard error, a boxed error, `anyhow::Error`, or
-//!    `String`, keeps its sources, and a `bake::Error` the task it belongs to.
+//!    `String`, keeps its sources, and a `bake::Error`, boxed or not, the task
+//!    it belongs to.
 //! 2. Any other `E` that implements [`Display`](std::fmt::Display), such as
 //!    an error that is not `Send`, becomes an error with its message.
 //! 3. Any other [`Iterator`] whose items implement `Serialize` is a stream: its

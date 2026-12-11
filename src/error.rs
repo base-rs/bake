@@ -172,27 +172,21 @@ impl Error {
     }
 
     /// This error's own message, without its sources.
+    /// What this error says beyond its cause.
     fn message(&self) -> String {
         match &self.repr {
             Repr::Message { message, .. } => message.clone(),
-            Repr::Error(error) => error.to_string(),
+            Repr::Error(error) => own_message(error.as_ref()),
         }
     }
 
-    /// This error's message followed by each cause's, once each.
+    /// This error's message followed by each cause's own, once each.
     fn messages(&self) -> Vec<String> {
         let mut messages = vec![self.message()];
-        let mut text = messages[0].clone();
         let mut cause = std::error::Error::source(self);
         while let Some(error) = cause {
-            let message = match error.downcast_ref::<Self>() {
-                Some(error) => error.message(),
-                None => error.to_string(),
-            };
-            // Many errors already include their source in their message.
-            if !message.is_empty() && !text.ends_with(&message) {
-                text.push_str(": ");
-                text.push_str(&message);
+            let message = own_message(error);
+            if !message.is_empty() {
                 messages.push(message);
             }
             cause = error.source();
@@ -241,6 +235,27 @@ impl std::error::Error for Chain {
             .as_deref()
             .map(|source| source as &(dyn std::error::Error + 'static))
     }
+}
+
+/// What `error` says beyond its cause. Many errors show their cause after
+/// their own message, as `io::Error::other` and `anyhow` do, or show only
+/// their cause, as a transparent wrapper does, so that part is left out: each
+/// cause is then shown once, by itself.
+fn own_message(error: &(dyn std::error::Error + 'static)) -> String {
+    if let Some(error) = error.downcast_ref::<Error>() {
+        return error.message();
+    }
+    let message = error.to_string();
+    let Some(cause) = error.source().map(ToString::to_string) else {
+        return message;
+    };
+    if message == cause {
+        return String::new();
+    }
+    message
+        .strip_suffix(&cause)
+        .and_then(|own| own.strip_suffix(": "))
+        .map_or(message.clone(), str::to_owned)
 }
 
 impl fmt::Display for Error {
@@ -311,6 +326,65 @@ mod tests {
             message,
             source: source.map(Box::new),
         }
+    }
+
+    /// Shows and reports its inner error's cause as its own, as `anyhow`'s
+    /// boxed errors and `#[error(transparent)]` do.
+    #[derive(Debug)]
+    struct Transparent(Error);
+
+    impl fmt::Display for Transparent {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            fmt::Display::fmt(&self.0, formatter)
+        }
+    }
+
+    impl std::error::Error for Transparent {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            std::error::Error::source(&self.0)
+        }
+    }
+
+    /// Shows its cause, and gives it as its source.
+    #[derive(Debug)]
+    struct Forward(std::io::Error);
+
+    impl fmt::Display for Forward {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            fmt::Display::fmt(&self.0, formatter)
+        }
+    }
+
+    impl std::error::Error for Forward {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            Some(&self.0)
+        }
+    }
+
+    #[test]
+    fn shows_each_cause_once_through_wrappers_that_show_their_cause() {
+        // A wrapper that only shows its cause adds nothing of its own.
+        let forward = Error::with_source("task", Forward(std::io::Error::other("root")));
+        assert_eq!(forward.to_string(), "task: root");
+        let nested = || {
+            Error::with_source(
+                "middle",
+                Error::with_source("inner", std::io::Error::other("root")),
+            )
+        };
+        // `io::Error::other` shows its inner error's whole chain, and gives
+        // that error's own cause as its source.
+        let wrapped = Error::with_source("outer", std::io::Error::other(nested()));
+        assert_eq!(wrapped.to_string(), "outer: middle: inner: root");
+        // A transparent wrapper shows the inner chain and skips the inner
+        // error itself.
+        let transparent = Error::with_source("task", Transparent(nested()));
+        assert_eq!(transparent.to_string(), "task: middle: inner: root");
+        let boxed = Error::from_boxed(Box::new(Transparent(nested())));
+        assert_eq!(boxed.to_string(), "middle: inner: root");
+        // A message that ends like its cause, but not at a separator, is kept.
+        let named = Error::with_source("std_outer", std::io::Error::other("outer"));
+        assert_eq!(named.to_string(), "std_outer: outer");
     }
 
     #[test]
