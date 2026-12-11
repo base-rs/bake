@@ -171,55 +171,35 @@ impl Error {
         }
     }
 
-    /// What this error and each of its causes says beyond its own cause, each
-    /// shown once; empty parts are left out, unless all of them are empty.
-    ///
-    /// The chain is read once, from its innermost cause outwards, keeping how
-    /// each part shows with its causes, so a chain of `bake::Error`s costs no
-    /// more than its length.
+    /// What this error says beyond its cause.
+    fn message(&self) -> String {
+        match &self.repr {
+            Repr::Message { message, .. } => message.clone(),
+            Repr::Error(error) => own_message(error.as_ref()),
+        }
+    }
+
+    /// This error's message followed by each cause's, once each: a message
+    /// that is empty, or that the text so far already ends with, is left out.
     fn messages(&self) -> Vec<String> {
-        let mut links: Vec<&(dyn std::error::Error + 'static)> = vec![self];
+        let mut messages = Vec::new();
+        let mut text = String::new();
+        let mut add = |message: String| {
+            if message.is_empty() || ends_with_word(&text, &message) {
+                return;
+            }
+            if !text.is_empty() {
+                text.push_str(": ");
+            }
+            text.push_str(&message);
+            messages.push(message);
+        };
+        add(self.message());
         let mut cause = std::error::Error::source(self);
         while let Some(error) = cause {
-            links.push(error);
+            add(own_message(error));
             cause = error.source();
         }
-        let mut messages = Vec::new();
-        // How the part after the current one shows, with its causes.
-        let mut shown: Option<String> = None;
-        for link in links.into_iter().rev() {
-            let (text, ours) = match link.downcast_ref::<Self>() {
-                Some(Self {
-                    repr: Repr::Message { message, .. },
-                    ..
-                }) => (message.clone(), true),
-                Some(Self {
-                    repr: Repr::Error(error),
-                    ..
-                }) => (error.to_string(), true),
-                None => (link.to_string(), false),
-            };
-            let own = match own_part(&text, shown.as_deref()) {
-                Part::Own(own) => own,
-                // The message already shows its causes, so they are left out.
-                Part::Whole => {
-                    messages.clear();
-                    shown = None;
-                    text.clone()
-                }
-            };
-            // A `bake::Error` shows its own message and its causes; any other
-            // error shows as it does.
-            shown = Some(match (ours, shown) {
-                (false, _) => text,
-                (true, Some(rest)) if !own.is_empty() => format!("{own}: {rest}"),
-                (true, Some(rest)) => rest,
-                (true, None) => own.clone(),
-            });
-            messages.push(own);
-        }
-        messages.reverse();
-        messages.retain(|message| !message.is_empty());
         if messages.is_empty() {
             messages.push(String::new());
         }
@@ -269,46 +249,39 @@ impl std::error::Error for Chain {
     }
 }
 
-/// What a part of an error chain says beyond its cause.
-enum Part {
-    /// Its own message, shown before its cause.
-    Own(String),
-    /// Its whole message, which already shows its cause in words of its own,
-    /// so the cause is not shown again.
-    Whole,
+/// What `error` says beyond its cause. Many errors show their cause after
+/// their own message and `": "`, as `io::Error::other` and `anyhow` do, or show
+/// only their cause, as a transparent wrapper does; that part is left out, so
+/// the cause is shown once, by itself.
+fn own_message(error: &(dyn std::error::Error + 'static)) -> String {
+    if let Some(error) = error.downcast_ref::<Error>() {
+        return error.message();
+    }
+    let message = error.to_string();
+    let Some(cause) = error.source().map(ToString::to_string) else {
+        return message;
+    };
+    if message == cause {
+        return String::new();
+    }
+    match message
+        .strip_suffix(cause.as_str())
+        .and_then(|own| own.strip_suffix(": "))
+    {
+        Some(own) => own.to_owned(),
+        None => message,
+    }
 }
 
-/// What `message` says beyond `cause`, the rendering of its cause. Many
-/// errors show their cause after their own message and `": "`, as
-/// `io::Error::other`, `anyhow`, and a message written as
-/// `format!("reading config: {error}")` do, show only their cause, as a
-/// transparent wrapper does, or repeat a message that starts their cause; that
-/// part is left out, so each cause is shown once, by itself. A message that
-/// ends with its cause after other punctuation or a space, such as
-/// `request timed out` with the cause `timed out`, is kept whole, with its
-/// cause left out, rather than rewritten. A message that only ends like its
-/// cause, as `std_outer` does with `outer`, is kept with its cause.
-fn own_part(message: &str, cause: Option<&str>) -> Part {
-    let Some(cause) = cause.filter(|cause| !cause.is_empty()) else {
-        return Part::Own(message.to_owned());
-    };
-    if message == cause
-        || cause
-            .strip_prefix(message)
-            .is_some_and(|rest| rest.starts_with(": "))
-    {
-        return Part::Own(String::new());
-    }
-    let Some(own) = message.strip_suffix(cause) else {
-        return Part::Own(message.to_owned());
-    };
-    if let Some(own) = own.strip_suffix(": ") {
-        return Part::Own(own.to_owned());
-    }
-    match own.chars().next_back() {
-        Some(character) if !character.is_alphanumeric() && character != '_' => Part::Whole,
-        _ => Part::Own(message.to_owned()),
-    }
+/// Whether `text` ends with `message` as a whole word: `build failed` ends
+/// with `failed`, and `std_outer` does not end with `outer`.
+fn ends_with_word(text: &str, message: &str) -> bool {
+    text.strip_suffix(message).is_some_and(|before| {
+        before
+            .chars()
+            .next_back()
+            .is_none_or(|character| !character.is_alphanumeric() && character != '_')
+    })
 }
 
 impl fmt::Display for Error {
@@ -446,7 +419,10 @@ mod tests {
         let error = denied();
         let reading = Error::with_source(format!("reading config: {error}"), error);
         assert_eq!(reading.to_string(), "reading config: permission denied");
-        assert_eq!(reading.chain().to_string(), "reading config");
+        assert_eq!(
+            reading.chain().to_string(),
+            "reading config: permission denied"
+        );
         let same = Error::with_source("permission denied", denied());
         assert_eq!(same.to_string(), "permission denied");
         let named = Error::with_source("build", Error::new("build"));
@@ -482,6 +458,33 @@ mod tests {
             Error::with_source("build", std::io::Error::other("x")),
         );
         assert_eq!(task.to_string(), "build: x");
+        // A cause that shows only its own message keeps its causes, however
+        // the message above it shows it.
+        let opaque = || failure("config", Some(failure("permission denied", None)));
+        assert_eq!(
+            Error::with_source("could not load config", opaque()).to_string(),
+            "could not load config: permission denied"
+        );
+        assert_eq!(
+            Error::with_source("o", Error::with_source("reading config", opaque())).to_string(),
+            "o: reading config: permission denied"
+        );
+        // A message that ends with its cause's own message, as when a path is
+        // given as context and wrapped again.
+        let missing = || std::io::Error::from(std::io::ErrorKind::NotFound);
+        let path = Error::with_source(
+            "reading config.toml",
+            Error::with_source("config.toml", missing()),
+        );
+        assert_eq!(
+            path.to_string(),
+            format!("reading config.toml: {}", missing())
+        );
+        let failed = Error::with_source(
+            "build failed",
+            Error::with_source("failed", std::io::Error::other("root")),
+        );
+        assert_eq!(failed.to_string(), "build failed: root");
         // An empty cause leaves the message as it is.
         let empty = Error::with_source("t:", std::io::Error::other(""));
         assert_eq!(empty.to_string(), "t:");
