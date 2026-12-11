@@ -3,7 +3,7 @@ members = ["crates/macros", "bake"]
 resolver = "3"
 
 [workspace.package]
-version = "0.28.0"
+version = "0.29.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"
@@ -69,7 +69,7 @@ linkme.workspace = true
 base-console = "0.1.2"
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 unicode-width = "0.2.3"
-bake-macros = { version = "0.28.0", path = "crates/macros" }
+bake-macros = { version = "0.29.0", path = "crates/macros" }
 
 [dev-dependencies]
 tempfile.workspace = true
