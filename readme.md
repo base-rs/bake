@@ -254,6 +254,15 @@ Prepare a release with `cargo bake cargo:release:patch` (or `minor`, `major`, or
 
 See [releases.md](releases.md) for the full release history.
 
+### v0.29.0
+
+- Show the task that produces a stream on the diagnostics it emits while producing its items, which showed the task reading them, such as `output`.
+- Give a result a text form only when its task is marked `#[bake::task(text)]`, rather than whenever its type implements `Display`, so implementing `Display` for a type no longer changes how the tasks returning it print. Mark the tasks whose results should print readably, such as a result struct that implements `Display`. `text` requires a value, so a stream never has a text form, and `text` on an output task, whose text form is its input's, is an error.
+- Choose what a task's result is by its type alone: an iterator of `Result` items is a fallible stream, any other iterator a stream, and anything else a value. A fallible stream's error, like a task's own, keeps its sources when it converts into a boxed error, and otherwise must implement `Display`; one that does neither is now a compile error, where its items were written as `{"Ok": ...}` and `{"Err": ...}` values.
+- Report a result or error that cannot be a task's, such as a result without `Serialize`, at the task's return type, and a `text` task's result that is a stream or lacks `Display` at `text`, naming what is wrong, rather than at the attribute.
+- Give a result a text form only when its task is marked text, and choose the rest by the result's type alone. ([#89](https://github.com/base-rs/bake/pull/89))
+- Show the task that produces a stream on the diagnostics it emits while producing its items. ([#90](https://github.com/base-rs/bake/pull/90))
+
 ### v0.28.0
 
 - Stop accepting `output --format raw`, the former name of `text`; use `text`. `OutputFormat` and `InputFormat` now come from `#[derive(bake::Choices)]`, so an unknown format reports `unknown value "..."; use ...`, as for other choices.
@@ -284,16 +293,6 @@ See [releases.md](releases.md) for the full release history.
 - Give stream item errors to their producer without depending on call depth. ([#78](https://github.com/base-rs/bake/pull/78))
 - Choose the input format with an InputFormat that includes lines. ([#77](https://github.com/base-rs/bake/pull/77))
 - Take #\[bake(input)] parameters of any deserializable type through a bake::Input trait. ([#76](https://github.com/base-rs/bake/pull/76))
-
-### v0.26.0
-
-- Add the built-in `input`, `input:text`, `input:json`, and `input:ndjson` tasks, the counterparts of the output tasks: they read standard input, or `--file PATH`, as text, one JSON value, or a stream of one JSON value per line, and pass it to the following task, so saved results can be read back and data piped into a chain.
-- Let a task read the previous result item by item with a `#[bake(input)] items: bake::Stream<T>` parameter, which deserializes each item into `T`, `bake::Value` by default, as it is read, so a chain of tasks processes a stream with flat memory. A stream reaches such a task unread, an array as its elements, and `null` as no items.
-- Let a task stream fallible items by returning an iterator of `bake::Result` items: each `Ok` value is an item, and an `Err` fails the command when it is read. An item's error, including one from reading `input:ndjson`, is now reported against the task that produced the stream, rather than the task that read it.
-- Add the built-in `input:lines` task, which reads standard input, or `--file PATH`, as a stream of one string per line.
-- Let tasks read a stream item by item with bake::Stream, stream fallible items, and add input:lines. ([#74](https://github.com/base-rs/bake/pull/74))
-- Add input tasks that read standard input or a file into a chain. ([#73](https://github.com/base-rs/bake/pull/73))
-- Update the task tooling to bake 0.25, bake-cargo 0.13.1, and base-project 0.1.16. ([#72](https://github.com/base-rs/bake/pull/72))
 
 <!-- bake-readme:releases:end -->
 

@@ -1,11 +1,13 @@
 # Releases
 
-## Unreleased
+## v0.29.0
 
 - Show the task that produces a stream on the diagnostics it emits while producing its items, which showed the task reading them, such as `output`.
 - Give a result a text form only when its task is marked `#[bake::task(text)]`, rather than whenever its type implements `Display`, so implementing `Display` for a type no longer changes how the tasks returning it print. Mark the tasks whose results should print readably, such as a result struct that implements `Display`. `text` requires a value, so a stream never has a text form, and `text` on an output task, whose text form is its input's, is an error.
 - Choose what a task's result is by its type alone: an iterator of `Result` items is a fallible stream, any other iterator a stream, and anything else a value. A fallible stream's error, like a task's own, keeps its sources when it converts into a boxed error, and otherwise must implement `Display`; one that does neither is now a compile error, where its items were written as `{"Ok": ...}` and `{"Err": ...}` values.
 - Report a result or error that cannot be a task's, such as a result without `Serialize`, at the task's return type, and a `text` task's result that is a stream or lacks `Display` at `text`, naming what is wrong, rather than at the attribute.
+- Give a result a text form only when its task is marked text, and choose the rest by the result's type alone. ([#89](https://github.com/base-rs/bake/pull/89))
+- Show the task that produces a stream on the diagnostics it emits while producing its items. ([#90](https://github.com/base-rs/bake/pull/90))
 
 ## v0.28.0
 
