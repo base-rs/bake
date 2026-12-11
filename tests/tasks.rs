@@ -287,6 +287,35 @@ fn first(#[bake(input)] items: bake::Stream, count: usize) -> Result<Vec<Value>>
     items.take(count).collect()
 }
 
+#[derive(serde::Deserialize)]
+struct Plan {
+    tag: String,
+    packages: Vec<String>,
+}
+
+/// Describe a plan given as the previous result.
+#[bake::task]
+fn describe(#[bake(input)] plan: Plan) -> Result<String> {
+    Ok(format!("{} ({})", plan.tag, plan.packages.join(", ")))
+}
+
+/// Double a number given as the previous result, if there is one.
+#[bake::task]
+fn double(#[bake(input)] number: Option<u64>) -> Result<Option<u64>> {
+    Ok(number.map(|number| number * 2))
+}
+
+/// Strings, read item by item through an alias of `bake::Stream`.
+type Words = bake::Stream<String>;
+
+/// Join a stream of strings with spaces.
+#[bake::task]
+fn join(#[bake(input)] words: Words) -> Result<String> {
+    words
+        .collect::<Result<Vec<_>>>()
+        .map(|words| words.join(" "))
+}
+
 /// Pass a stream on unchanged, item by item.
 #[bake::task]
 fn pass(#[bake(input)] items: bake::Stream) -> Result<bake::Stream> {
@@ -392,6 +421,9 @@ fn registry() -> Registry {
         naturals_task(),
         fallible_task(),
         pass_task(),
+        describe_task(),
+        double_task(),
+        join_task(),
     ] {
         registry.register(task).unwrap();
     }
@@ -1046,6 +1078,54 @@ fn input_lines_reads_one_string_item_per_line() {
         .unwrap_err()
         .to_string();
     assert!(missing.contains("missing.txt"), "{missing}");
+}
+
+#[test]
+fn input_parameters_take_the_previous_result_as_their_type() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    std::fs::write(
+        root.join("plan.json"),
+        "{\"tag\": \"v1.0.0\", \"packages\": [\"bake\", \"bake-macros\"]}",
+    )
+    .unwrap();
+    let run_in = |arguments: &[&str]| -> Result<String> {
+        let arguments: Vec<_> = arguments
+            .iter()
+            .map(|argument| (*argument).to_owned())
+            .collect();
+        registry().run_arguments(root, &arguments)
+    };
+
+    // A type of the task's own receives the whole result, deserialized.
+    assert_eq!(
+        run_in(&["input", "--file", "plan.json", "::", "describe"]).unwrap(),
+        "v1.0.0 (bake, bake-macros)\n"
+    );
+    // A result that does not fit fails the task before it runs.
+    let mismatch = run_in(&["greet", "Sam", "::", "describe"]).unwrap_err();
+    assert!(
+        mismatch
+            .to_string()
+            .starts_with("describe: input: invalid type: string"),
+        "{mismatch}"
+    );
+    // An optional input is absent at the start of a chain.
+    assert_eq!(data(&["double"]), Value::Null);
+    assert_eq!(
+        data(&["add", "20", "1", "::", "double"]),
+        serde_json::json!(42)
+    );
+    // An alias of `bake::Stream` reads a stream item by item, and an item
+    // that does not fit names the item.
+    assert_eq!(
+        run(&["collect_files", "x", "::", "join"]).map_err(|error| error.to_string()),
+        Err("join: item 1: invalid type: sequence, expected a string".to_owned())
+    );
+    assert_eq!(
+        run_in(&["input:lines", "--file", "plan.json", "::", "join"]).unwrap(),
+        "{\"tag\": \"v1.0.0\", \"packages\": [\"bake\", \"bake-macros\"]}\n"
+    );
 }
 
 #[test]
