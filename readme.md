@@ -246,6 +246,23 @@ Prepare a release with `cargo bake cargo:release:patch` (or `minor`, `major`, or
 
 See [releases.md](releases.md) for the full release history.
 
+### v0.27.0
+
+- Return `Option<&Value>` from `Context::previous()`, which is `None` when the previous result was a stream that has already been read, where it was `null`. A task that reads the previous result, called while a stream is being read item by item, now fails with "the previous result was a stream that has already been read" rather than receiving `null`, and a called task whose stream fails while it is read whole leaves the previous result as it was, rather than `null`. Use a `#[bake(input)]` parameter to receive the previous result in a task.
+- Fail a stream at an item that is an `Err` of any error type: one that converts into `Box<dyn std::error::Error + Send + Sync>`, such as `bake::Error`, a `Send + Sync` standard error, a boxed error, `anyhow::Error`, or `String`, keeps its sources, and any other that implements `Display` becomes an error with its message. A stream whose error type was also `Serialize`, such as `String` or `serde_json::Value`, was written as `{"Ok": ...}` and `{"Err": ...}` data. A `Vec` of `Result` items is still data; return an iterator to stream it.
+- Keep the sources of a task's own error when it is a boxed error or `anyhow::Error`, which converted to their message alone. A boxed error that holds a stream item's error is now reported against the task that produced the stream, as a `bake::Error` is.
+- Show each cause of an error once when an error shows its cause after its own message and `": "`, as `io::Error::other` and `anyhow` do, or shows only its cause, as a transparent wrapper does; causes were repeated. Leave out an empty message, so an error that only shows its cause no longer starts with `: `, and do not treat a message as already shown when it would split an ASCII word, so `std_outer` with the cause `outer` shows both.
+- Let a task's `#[bake(input)]` parameter have any type that implements `Deserialize`, such as a plan read back with `input --file plan.json`, and name `bake::Stream` through an alias. A previous result that does not fit the type fails the task before it runs, naming the task. Input parameters were recognised by the names `Value` and `Stream`; references, `impl Trait`, and `_` are still rejected.
+- Give a project's own output task a streamed result read whole, as other tasks receive it; it received `null`.
+- Choose the `input` task's format with the new `bake::InputFormat`, which includes `lines`, so `input --format lines` works; it took an `OutputFormat`, which has no `lines`. `input --format raw`, which worked only because of that, is no longer accepted; use `text`.
+- Mark `OutputFormat` and `InputFormat` `#[non_exhaustive]`, so formats can be added without breaking a `match`, and derive `Hash` for them.
+- Remove `bake::Format`, the former name of `OutputFormat`, which next to `InputFormat` no longer said which format it was.
+- Fail streams at an Err of any error type, not only bake::Error. ([#79](https://github.com/base-rs/bake/pull/79))
+- Hold the previous result as a value or a stream, and return None from previous() while it is a stream. ([#80](https://github.com/base-rs/bake/pull/80))
+- Give stream item errors to their producer without depending on call depth. ([#78](https://github.com/base-rs/bake/pull/78))
+- Choose the input format with an InputFormat that includes lines. ([#77](https://github.com/base-rs/bake/pull/77))
+- Take #\[bake(input)] parameters of any deserializable type through a bake::Input trait. ([#76](https://github.com/base-rs/bake/pull/76))
+
 ### v0.26.0
 
 - Add the built-in `input`, `input:text`, `input:json`, and `input:ndjson` tasks, the counterparts of the output tasks: they read standard input, or `--file PATH`, as text, one JSON value, or a stream of one JSON value per line, and pass it to the following task, so saved results can be read back and data piped into a chain.
@@ -261,24 +278,6 @@ See [releases.md](releases.md) for the full release history.
 - Say that text output writes a streamed string item as it is, which may span several lines, and that `output:ndjson` is the format with exactly one line per item.
 - Print a structured result that has no text form, including a `bake::Value`, as an outline of `key: value` lines, `- item` lines, and indented nested values instead of pretty JSON, so the default output of tasks that return data is readable. Use `:: output:json` for JSON, as before.
 - Warn when `RUST_LOG` is not a valid filter, instead of silently showing the default diagnostics, `info` and above.
-
-### v0.24.0
-
-- Remove the leading `--json` flag: end a chain with `:: output:json` to write its result as JSON, which works for every task, including `list` and `help`. A leading `--json` now fails with that advice. Errors and diagnostics on stderr follow [`base-console`](https://github.com/base-rs/base-console): text on a terminal and newline-delimited JSON otherwise, or as `CONSOLE_OUTPUT=json` or `CONSOLE_OUTPUT=text` chooses. Requires `base-console` 0.1.2.
-- Stream results: a task can return an iterator whose items implement `Serialize`, and output tasks write each item as it is produced, one line each for `text` and `ndjson` and element by element for `json`, so a large result never has to fit in memory. Other following tasks and `Context::call` receive the items collected. Output is now written to stdout as it is produced rather than when the command finishes.
-- Measure help text by display width, so names and descriptions with wide characters, such as most CJK text, align and wrap correctly.
-- Show the values of parameters that take one of a fixed set of names in help, as in `--format <text|json|ndjson>`, and as `choices` in the task listing. Derive `bake::Choices` for an enum whose variants have no fields to get its `FromStr` and `Display` with kebab-case names, or implement the trait by hand.
-- Use the first paragraph of an option group field's documentation comment as its help, unless `#[bake(help = "...")]` gives other text.
-- Recommend how task libraries make side effects visible: tasks that act outside the checkout say so in their first sentence, log each side effect with `tracing`, and offer a `--dry` option or a `:plan` task when someone would want to check first.
-- Add [Running Bake Tasks](context/running-tasks.md), installed with the other context, which tells scripts and coding agents to end a chain with `:: output:json` for data and how to read errors, and recommend that tasks say how to fix what they report and return the next step when they leave work for someone else.
-- Report errors with a summary, the failing task, and its kind as fields: `task` for an unknown task, `argument` for an invalid command line, and `failure` for a task that returned an error. The error's message and causes no longer repeat the task name.
-- Let a project task named like a built-in, `list`, `help`, `output`, or `null`, replace the built-in when tasks are discovered, as `Registry::replace` does, rather than failing discovery with a duplicate task.
-- Add the built-in `list` and `help` tasks, which `--list` and `TASK --help` now run. Their text forms are the task list and task help as before, and their data describes each task: its name, summary, description, and parameters, with each parameter's type, command-line option, default, and help. `cargo bake list :: output:json` and `cargo bake help greet :: output:json` give it to scripts and agents. A project task named `list` or `help` replaces the built-in.
-- Give results a text form: when a task's result type implements `Display`, and is not `bake::Value`, the `text` format, the default, prints its `Display` output, while `output:json` still gives its data. Strings and numbers print as before. Output tasks pass the text form on, and `Context::previous_text()` exposes it to custom output tasks.
-- Add the built-in tasks `output:text`, `output:json`, and `output:ndjson`, shorthands for `output --format ...` that also accept `--file`, so a chain reads `cargo bake values output:ndjson`.
-- Rename the default output format from `raw` to `text`, including the Rust variant: `OutputFormat::Raw` is now `OutputFormat::Text`, which breaks code that names it. `--format raw` is still accepted.
-- Add `bake::main()`, so a task binary's `main` is `fn main() -> ExitCode { bake::main() }`. It discovers the linked tasks, runs the command line, and reports any error through [`base-console`](https://github.com/base-rs/base-console): terminal text when stderr is a terminal, and newline-delimited JSON otherwise, with each cause listed once. `RUST_LOG` selects diagnostics, defaulting to `info`, but never hides the error that fails the command. Each task runs in a `tracing` span named `task`, so diagnostics show which task emitted them. `Registry::run()` still returns errors to callers that report them themselves.
-- Print a `bake::Error` the same way with `Debug` as with `Display`, so a task binary whose `main` returns `bake::Result` reports `Error: greet: missing argument "name"` rather than `Error: Error { message: "greet: missing argument \"name\"" }`.
 
 <!-- bake-readme:releases:end -->
 
