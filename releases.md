@@ -1,6 +1,6 @@
 # Releases
 
-## Unreleased
+## v0.27.0
 
 - Return `Option<&Value>` from `Context::previous()`, which is `None` when the previous result was a stream that has already been read, where it was `null`. A task that reads the previous result, called while a stream is being read item by item, now fails with "the previous result was a stream that has already been read" rather than receiving `null`, and a called task whose stream fails while it is read whole leaves the previous result as it was, rather than `null`. Use a `#[bake(input)]` parameter to receive the previous result in a task.
 - Fail a stream at an item that is an `Err` of any error type: one that converts into `Box<dyn std::error::Error + Send + Sync>`, such as `bake::Error`, a `Send + Sync` standard error, a boxed error, `anyhow::Error`, or `String`, keeps its sources, and any other that implements `Display` becomes an error with its message. A stream whose error type was also `Serialize`, such as `String` or `serde_json::Value`, was written as `{"Ok": ...}` and `{"Err": ...}` data. A `Vec` of `Result` items is still data; return an iterator to stream it.
@@ -11,6 +11,11 @@
 - Choose the `input` task's format with the new `bake::InputFormat`, which includes `lines`, so `input --format lines` works; it took an `OutputFormat`, which has no `lines`. `input --format raw`, which worked only because of that, is no longer accepted; use `text`.
 - Mark `OutputFormat` and `InputFormat` `#[non_exhaustive]`, so formats can be added without breaking a `match`, and derive `Hash` for them.
 - Remove `bake::Format`, the former name of `OutputFormat`, which next to `InputFormat` no longer said which format it was.
+- Fail streams at an Err of any error type, not only bake::Error. ([#79](https://github.com/base-rs/bake/pull/79))
+- Hold the previous result as a value or a stream, and return None from previous() while it is a stream. ([#80](https://github.com/base-rs/bake/pull/80))
+- Give stream item errors to their producer without depending on call depth. ([#78](https://github.com/base-rs/bake/pull/78))
+- Choose the input format with an InputFormat that includes lines. ([#77](https://github.com/base-rs/bake/pull/77))
+- Take #\[bake(input)] parameters of any deserializable type through a bake::Input trait. ([#76](https://github.com/base-rs/bake/pull/76))
 
 ## v0.26.0
 
