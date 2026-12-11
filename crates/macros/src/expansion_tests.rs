@@ -1,10 +1,12 @@
 // Released under the MIT License.
 // Copyright, 2026, by Samuel Williams.
 
-use super::{
-    expand, expand_choices, expand_choices_or_compile_error, expand_options,
-    expand_options_or_compile_error, expand_or_compile_error, inner_type, kebab_case,
-};
+use crate::choices::{self, kebab_case};
+use crate::documentation::plain_text;
+use crate::options;
+use crate::or_compile_error;
+use crate::parameter::inner_type;
+use crate::task::expand;
 use quote::quote;
 use syn::Type;
 
@@ -109,14 +111,14 @@ fn reports_invalid_values_for_task_options() {
 
 #[test]
 fn compile_error_adapter_preserves_successful_expansions() {
-    let output = expand_or_compile_error(
+    let output = or_compile_error(expand(
         quote!(),
         syn::parse_quote!(
             fn example() -> Result<()> {
                 Ok(())
             }
         ),
-    )
+    ))
     .to_string();
 
     assert!(output.contains("example_task"));
@@ -125,12 +127,12 @@ fn compile_error_adapter_preserves_successful_expansions() {
 
 #[test]
 fn converts_expansion_errors_to_compile_errors() {
-    let output = expand_or_compile_error(
+    let output = or_compile_error(expand(
         quote!(unknown),
         syn::parse_quote!(
             fn example() {}
         ),
-    )
+    ))
     .to_string();
 
     assert!(output.contains("compile_error"));
@@ -341,7 +343,7 @@ fn rejects_unsupported_option_groups() {
         "#[bake(runtime = 42)] struct Group { value: String }",
     ] {
         assert!(
-            expand_options(syn::parse_str(source).unwrap()).is_err(),
+            options::expand(syn::parse_str(source).unwrap()).is_err(),
             "{source}"
         );
     }
@@ -349,7 +351,7 @@ fn rejects_unsupported_option_groups() {
 
 #[test]
 fn option_group_fields_are_named_options() {
-    let output = expand_options(syn::parse_quote! {
+    let output = options::expand(syn::parse_quote! {
         struct Group {
             #[bake(help = "Required.")]
             required: String,
@@ -378,26 +380,18 @@ fn option_group_fields_are_named_options() {
 }
 
 #[test]
-fn option_group_errors_become_compile_errors() {
-    let failure = expand_options_or_compile_error(syn::parse_quote!(
+fn option_groups_must_be_structs_with_named_fields() {
+    let failure = options::expand(syn::parse_quote!(
         struct Group(String);
     ))
+    .unwrap_err()
     .to_string();
-    assert!(failure.contains("compile_error"));
     assert!(failure.contains("option groups must be non-generic structs with named fields"));
-
-    let success = expand_options_or_compile_error(syn::parse_quote!(
-        struct Group {
-            value: String,
-        }
-    ))
-    .to_string();
-    assert!(!success.contains("compile_error"));
 }
 
 #[test]
 fn option_groups_use_a_renamed_runtime() {
-    let output = expand_options(syn::parse_quote! {
+    let output = options::expand(syn::parse_quote! {
         #[bake(runtime = ::renamed)]
         struct Group {
             value: String,
@@ -445,7 +439,7 @@ fn the_adapter_calls_the_task_through_a_binding_made_before_its_parameters() {
 
 #[test]
 fn option_group_field_documentation_is_help() {
-    let output = expand_options(syn::parse_quote! {
+    let output = options::expand(syn::parse_quote! {
         struct Group {
             ///
             /// Package to measure,
@@ -480,7 +474,6 @@ fn option_group_field_documentation_is_help() {
 
 #[test]
 fn field_help_is_plain_text() {
-    use super::plain_text;
     assert_eq!(
         plain_text("Write `--format` to [the file](https://example.com) or `stdout`."),
         "Write --format to the file or stdout."
@@ -499,7 +492,7 @@ fn choices_name_variants_in_kebab_case() {
     assert_eq!(kebab_case("Http2"), "http2");
     assert_eq!(kebab_case("Ipv4Address"), "ipv4-address");
 
-    let output = expand_choices(syn::parse_quote! {
+    let output = choices::expand(syn::parse_quote! {
         #[bake(runtime = ::renamed)]
         enum Profile {
             Debug,
@@ -516,7 +509,7 @@ fn choices_name_variants_in_kebab_case() {
     assert!(output.contains("& [\"debug\" , \"rel\"]"), "{output}");
     assert!(output.contains("use debug, or rel"), "{output}");
 
-    let single = expand_choices(syn::parse_quote!(
+    let single = choices::expand(syn::parse_quote!(
         enum Only {
             One,
         }
@@ -544,20 +537,14 @@ fn rejects_unsupported_choices() {
         "enum Choice { One, #[bake(name = \"one\")] Other }",
     ] {
         assert!(
-            expand_choices(syn::parse_str(source).unwrap()).is_err(),
+            choices::expand(syn::parse_str(source).unwrap()).is_err(),
             "{source}"
         );
     }
-    let failure = expand_choices_or_compile_error(syn::parse_quote!(
-        struct Choice;
-    ))
-    .to_string();
-    assert!(failure.contains("compile_error"));
-    let success = expand_choices_or_compile_error(syn::parse_quote!(
-        enum Choice {
-            One,
-        }
-    ))
-    .to_string();
-    assert!(!success.contains("compile_error"));
+    assert!(
+        choices::expand(syn::parse_quote!(
+            struct Choice;
+        ))
+        .is_err()
+    );
 }
