@@ -67,7 +67,7 @@ fn main() -> ExitCode {
 | `#[bake(positional)] paths: Vec<PathBuf>` | Variadic positional arguments, consumed through `::` or the end of the command |
 | `#[bake(default = false)] verbose: bool` | `--verbose`, `--verbose true` or `--verbose false` |
 | `context: &mut Context` | Injected execution context, omitted from command-line arguments |
-| `#[bake(input)] input: Value` | Injected result from the preceding task in a chain |
+| `#[bake(input)] input: T` | The preceding task's result, deserialized into `T`: `Value` as it is, or any type that implements `Deserialize`, such as a saved plan or `Option<u64>` |
 | `#[bake(input)] items: Stream<T>` | The preceding task's result read item by item, each deserialized into `T`, which defaults to `Value` |
 | `#[bake(flatten)] target: Target` | The named options of a `#[derive(bake::Options)]` group |
 

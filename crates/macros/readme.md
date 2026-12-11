@@ -8,7 +8,7 @@ The macro emits constant-evaluated name construction using the defining `module_
 
 Use `name = "namespace:task"` to override the entire command name. A short explicit name uses only the defining module's namespace, preserving existing aliases and root commands. Use `runtime = ::alias` if the core dependency was renamed from bake.
 
-Use `#[bake::task(output)]` when a task handles its own user-facing output. Use `#[bake(input)] input: bake::Value` to receive the result from the preceding task, or `#[bake(input)] items: bake::Stream<T>` to read it item by item.
+Use `#[bake::task(output)]` when a task handles its own user-facing output. Use `#[bake(input)] input: T` to receive the result from the preceding task, deserialized into `T`, which is `bake::Value` or any other type that implements `Deserialize`, or `#[bake(input)] items: bake::Stream<T>` to read it item by item.
 
 `#[derive(bake::Choices)]` implements `bake::Choices`, `FromStr`, and `Display` for an enum whose variants have no fields, so help lists its values.
 

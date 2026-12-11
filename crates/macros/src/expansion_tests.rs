@@ -30,8 +30,9 @@ fn rejects_unsupported_signatures() {
         "fn example(#[bake(default = let)] value: usize) {}",
         "fn example(#[bake(help)] value: String) {}",
         "fn example(#[bake(help = 42)] value: String) {}",
-        "fn example(#[bake(input)] value: String) {}",
-        "fn example(#[bake(input)] value: Value<>) {}",
+        "fn example(#[bake(input)] value: &Value) {}",
+        "fn example(#[bake(input)] value: impl Serialize) {}",
+        "fn example(#[bake(input)] value: _) {}",
         "fn example(#[bake(input)] first: Value, #[bake(input)] second: Value) {}",
         "fn example(#[bake(input)] first: Stream, #[bake(input)] second: Value) {}",
         "fn example(#[bake(input)] items: &Stream) {}",
@@ -183,9 +184,10 @@ fn output_and_previous_input_options_expand() {
     .to_string();
     assert!(output.contains("handles_output"));
     assert!(output.contains("TASK_REGISTRATIONS"));
-    assert!(output.contains("previous"));
+    assert!(output.contains("Input > :: from_context"));
     assert!(!output.contains("Parameter :: new"));
-    assert!(!output.contains("reads_stream"));
+    // Whether the task reads a stream is the input type's to say.
+    assert!(output.contains("READS_STREAM"));
     let streaming = expand(
         quote!(),
         syn::parse_quote! {
@@ -194,8 +196,15 @@ fn output_and_previous_input_options_expand() {
     )
     .unwrap()
     .to_string();
-    assert!(streaming.contains("stream_input"));
+    assert!(streaming.contains("from_context"));
     assert!(streaming.contains("reads_stream"));
+    let plain = expand(
+        quote!(),
+        syn::parse_quote! { fn plain() -> Result<()> { Ok(()) } },
+    )
+    .unwrap()
+    .to_string();
+    assert!(!plain.contains("READS_STREAM"));
     assert!(
         expand(
             quote!(output, output),

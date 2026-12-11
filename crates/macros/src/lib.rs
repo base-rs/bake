@@ -225,7 +225,7 @@ fn expand(
     let task_function = format_ident!("__bake_function", span = proc_macro2::Span::mixed_site());
     let mut has_context = false;
     let mut has_input = false;
-    let mut reads_stream = false;
+    let mut input_type: Option<Type> = None;
     let mut has_positional_variadic = false;
     for input in &mut function.sig.inputs {
         let FnArg::Typed(argument) = input else {
@@ -251,16 +251,10 @@ fn expand(
         let settings = options(&mut argument.attrs)?;
         let parameter_type = argument.ty.as_ref();
         if settings.input {
-            let last_segment = match parameter_type {
-                Type::Path(path) => path.path.segments.last(),
-                _ => None,
-            };
-            let is_value = last_segment.is_some_and(|segment| {
-                segment.ident == "Value" && matches!(segment.arguments, syn::PathArguments::None)
-            });
-            let is_stream = last_segment.is_some_and(|segment| segment.ident == "Stream");
-            if !(is_value || is_stream)
-                || has_input
+            if matches!(
+                parameter_type,
+                Type::Reference(_) | Type::ImplTrait(_) | Type::Infer(_)
+            ) || has_input
                 || settings.default.is_some()
                 || settings.named
                 || settings.positional
@@ -270,21 +264,15 @@ fn expand(
             {
                 return Err(syn::Error::new_spanned(
                     argument,
-                    "use one #[bake(input)] owned bake::Value or bake::Stream parameter without other options",
+                    "use one owned #[bake(input)] parameter, such as bake::Value, a deserializable type, or bake::Stream<T>, without other options",
                 ));
             }
             has_input = true;
-            if is_stream {
-                reads_stream = true;
-                bindings.push(quote!(
-                    let #identifier: #parameter_type =
-                        #runtime::__private::stream_input(#invocation_context)?;
-                ));
-            } else {
-                bindings.push(
-                    quote!(let #identifier: #parameter_type = #invocation_context.previous().clone();),
-                );
-            }
+            input_type = Some(parameter_type.clone());
+            bindings.push(quote!(
+                let #identifier: #parameter_type =
+                    <#parameter_type as #runtime::__private::Input>::from_context(#invocation_context)?;
+            ));
             call_arguments.push(quote!(#identifier));
             continue;
         }
@@ -359,10 +347,18 @@ fn expand(
     } else {
         task
     };
-    let task = if reads_stream {
-        quote!(#runtime::__private::reads_stream(#task))
-    } else {
-        task
+    // The input type says whether the task reads a stream unread.
+    let generated_task = format_ident!("__bake_task", span = proc_macro2::Span::mixed_site());
+    let task = match &input_type {
+        Some(input_type) => quote!({
+            let #generated_task = #task;
+            if <#input_type as #runtime::__private::Input>::READS_STREAM {
+                #runtime::__private::reads_stream(#generated_task)
+            } else {
+                #generated_task
+            }
+        }),
+        None => task,
     };
     let builtin = syn::LitBool::new(builtin, proc_macro2::Span::call_site());
     Ok(quote! {

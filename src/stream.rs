@@ -43,7 +43,7 @@ pub struct Stream<T = Value> {
 
 impl<T> Stream<T> {
     /// The previous result as a stream.
-    fn from_context(context: &mut Context) -> Result<Self> {
+    pub(crate) fn from_context(context: &mut Context) -> Result<Self> {
         let items: Items = match context.take_stream() {
             Some(items) => items,
             None => match context.previous().clone() {
@@ -84,11 +84,6 @@ impl<T> fmt::Debug for Stream<T> {
             .field("read", &self.index)
             .finish_non_exhaustive()
     }
-}
-
-/// The previous result as the stream a task's `#[bake(input)]` parameter reads.
-pub fn stream_input<T>(context: &mut Context) -> Result<Stream<T>> {
-    Stream::from_context(context)
 }
 
 /// Mark the task as reading the previous result as a stream.
@@ -178,7 +173,7 @@ mod tests {
     #[test]
     fn streams_describe_their_progress() {
         let mut context = Registry::new().context(".");
-        let mut stream: Stream = stream_input(&mut context).unwrap();
+        let mut stream: Stream = Stream::from_context(&mut context).unwrap();
         assert!(stream.next().is_none());
         assert_eq!(format!("{stream:?}"), "Stream { read: 0, .. }");
     }

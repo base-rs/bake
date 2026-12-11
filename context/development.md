@@ -18,6 +18,7 @@ Bake is a Cargo-compatible task runner inspired by Samuel Williams's Ruby Bake. 
 - src/process.rs: `bake::main()`, which installs `base-console`, runs the discovered tasks, and reports errors.
 - src/help.rs: the built-in `list` and `help` tasks and their data, the task list and task help text, text wrapping, and suggestions for mistyped names.
 - src/output_format.rs: supported output formats and their names.
+- src/input_parameter.rs: the internal `Input` trait, which decides how the previous result reaches a task's `#[bake(input)]` parameter: deserialized whole, or as a `bake::Stream`.
 - src/stream.rs: compile-time detection of streamed results, iterators of serializable or fallible items, for the generated adapter, and `bake::Stream`, which a task's `#[bake(input)]` parameter reads a previous result through, item by item.
 - src/text_form.rs: compile-time choice of a result's text form, its `Display` output, for the generated adapter.
 - src/input.rs: the `input` and `input:*` tasks, which read standard input or a file into a chain.
@@ -42,7 +43,7 @@ The task binary links reusable task libraries through dependencies declared in `
 - The core is synchronous. An async runtime can be owned by an individual task.
 - A chain shares one Context. Nested calls use full registered names and update previous() on success. Calls are limited to 64 nested invocations.
 - The registry includes `output` and `null`. It invokes `output` after the last task unless that task handles output. Reusable namespace imports skip these built-ins.
-- `#[bake(input)] value: bake::Value` injects the previous result, read whole; `#[bake(input)] items: bake::Stream<T>` reads it item by item, and the macro marks the task as reading streams, so a stream reaches it unread. An item's error is attributed once, to the task that produced the stream, when `Context::invoke` takes the stream on, and tasks it passes through leave it so. The default output task returns that result after writing it, so later tasks can reuse it.
+- `#[bake(input)] value: T` injects the previous result through the internal `Input` trait: any deserializable type, such as `bake::Value`, reads it whole, and `bake::Stream<T>` item by item, which `Input::READS_STREAM` tells the generated code, so the task is marked as reading streams and a stream reaches it unread. The built-in output tasks are marked too, and every other task, including a project's own output tasks, receives a stream read whole. An item's error is attributed once, to the task that produced the stream, when `Context::invoke` takes the stream on, and tasks it passes through leave it so. The default output task returns that result after writing it, so later tasks can reuse it.
 - Supplied values are validated before execution, then parsed by generated adapters. Default expressions run at invocation time.
 - Required scalars are positional; `Option` and `Vec` are named by default. The opt-in positional `Vec` is unbounded and ends only at `::` or the end of the invocation, so it must be the last positional argument.
 - Release documents use unindented ATX headings and fenced code blocks. This is a deliberate narrow document format, not a complete CommonMark parser.
