@@ -246,6 +246,20 @@ Prepare a release with `cargo bake cargo:release:patch` (or `minor`, `major`, or
 
 See [releases.md](releases.md) for the full release history.
 
+### v0.28.0
+
+- Stop accepting `output --format raw`, the former name of `text`; use `text`. `OutputFormat` and `InputFormat` now come from `#[derive(bake::Choices)]`, so an unknown format reports `unknown value "..."; use ...`, as for other choices.
+- Rename `Task::handles_output()` to `Task::output()` and `Task::produces_output()` to `Task::is_output()`, after `#[bake::task(output)]`.
+- Remove `Registry::help()`, which duplicated the `help` and `list` tasks: run `help TASK` or `list` instead, as `cargo bake TASK --help` and `cargo bake --list` do.
+- Remove the error that a leading `--json` gave since 0.24; it is now an unknown task like any other.
+- When a task called with `Context::call` returns a stream that fails as the call reads it, restore the previous result's text form along with the result, instead of leaving the called task's.
+- Return a task's outcome from its adapter instead of recording its text form and stream in the context. ([#86](https://github.com/base-rs/bake/pull/86))
+- Write arrays whole through the stream writer, so each output format has one implementation. ([#87](https://github.com/base-rs/bake/pull/87))
+- Split the macro crate into modules, and break up the task expansion. ([#85](https://github.com/base-rs/bake/pull/85))
+- Name the output flag after the attribute, and remove Registry::help, the --json error, and a running wrapper. ([#84](https://github.com/base-rs/bake/pull/84))
+- Derive the format enums with Choices, and stop accepting output --format raw. ([#83](https://github.com/base-rs/bake/pull/83))
+- Declare built-in tasks once, with the builtin attribute alone. ([#82](https://github.com/base-rs/bake/pull/82))
+
 ### v0.27.0
 
 - Return `Option<&Value>` from `Context::previous()`, which is `None` when the previous result was a stream that has already been read, where it was `null`. A task that reads the previous result, called while a stream is being read item by item, now fails with "the previous result was a stream that has already been read" rather than receiving `null`, and a called task whose stream fails while it is read whole leaves the previous result as it was, rather than `null`. Use a `#[bake(input)]` parameter to receive the previous result in a task.
@@ -272,12 +286,6 @@ See [releases.md](releases.md) for the full release history.
 - Let tasks read a stream item by item with bake::Stream, stream fallible items, and add input:lines. ([#74](https://github.com/base-rs/bake/pull/74))
 - Add input tasks that read standard input or a file into a chain. ([#73](https://github.com/base-rs/bake/pull/73))
 - Update the task tooling to bake 0.25, bake-cargo 0.13.1, and base-project 0.1.16. ([#72](https://github.com/base-rs/bake/pull/72))
-
-### v0.25.0
-
-- Say that text output writes a streamed string item as it is, which may span several lines, and that `output:ndjson` is the format with exactly one line per item.
-- Print a structured result that has no text form, including a `bake::Value`, as an outline of `key: value` lines, `- item` lines, and indented nested values instead of pretty JSON, so the default output of tasks that return data is readable. Use `:: output:json` for JSON, as before.
-- Warn when `RUST_LOG` is not a valid filter, instead of silently showing the default diagnostics, `info` and above.
 
 <!-- bake-readme:releases:end -->
 
