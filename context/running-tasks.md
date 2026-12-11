@@ -19,7 +19,7 @@ Read a task's first sentence before running it. A task that acts outside the che
 
 End the chain with `:: output:json` whenever you need the result as data: standard output is then the final task's result as JSON, whatever the task. Without it, the default output prints a result's text form, which is meant for people: its `Display` output, or an outline of `key: value` lines for structured data. Do not parse it. Output never depends on whether standard output is a terminal, so ending with `:: output:json` is the reliable way to get data even when a command runs in a pseudo-terminal. The `::` ends the previous task's arguments, so the output task is never taken as one of them.
 
-`output:json`, `output:ndjson`, and `output:text` write a result in one format, to standard output or to `--file PATH`, and pass it on, so they can be chained: `cargo bake values :: output:ndjson`. A task that streams its result writes each item as it is produced.
+`output:json`, `output:ndjson`, and `output:text` write a result in one format, to standard output or to `--file PATH`, and pass it on, so they can be chained: `cargo bake values :: output:ndjson`. A task that streams its result writes each item as it is produced; `output:ndjson` writes exactly one line per item, while text output writes string items as they are, which may span several lines.
 
 ## Handle failures
 
