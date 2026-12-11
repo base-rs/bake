@@ -218,6 +218,12 @@ Prepare a release with `cargo bake cargo:release:patch` (or `minor`, `major`, or
 
 See [releases.md](releases.md) for the full release history.
 
+### v0.25.0
+
+- Say that text output writes a streamed string item as it is, which may span several lines, and that `output:ndjson` is the format with exactly one line per item.
+- Print a structured result that has no text form, including a `bake::Value`, as an outline of `key: value` lines, `- item` lines, and indented nested values instead of pretty JSON, so the default output of tasks that return data is readable. Use `:: output:json` for JSON, as before.
+- Warn when `RUST_LOG` is not a valid filter, instead of silently showing the default diagnostics, `info` and above.
+
 ### v0.24.0
 
 - Remove the leading `--json` flag: end a chain with `:: output:json` to write its result as JSON, which works for every task, including `list` and `help`. A leading `--json` now fails with that advice. Errors and diagnostics on stderr follow [`base-console`](https://github.com/base-rs/base-console): text on a terminal and newline-delimited JSON otherwise, or as `CONSOLE_OUTPUT=json` or `CONSOLE_OUTPUT=text` chooses. Requires `base-console` 0.1.2.
@@ -243,12 +249,6 @@ See [releases.md](releases.md) for the full release history.
 - Accept `--help` and `-h` anywhere among a task's arguments, including in a chain or after an invalid argument, and `-h` on its own for the task list. A positional `-h` now needs `--` before it, and a named option can no longer be called `help`: the task attribute rejects it, and so does registering a task built by hand. A positional parameter called `help` still works.
 - Suggest the closest task or argument name when one is unknown, such as `did you mean "test:coverage"?`, and otherwise point to `--list` or the task's `--help`.
 - Let a task parameter share its task function's name, which failed to compile with `expected function` (E0618) because the generated adapter's local variable hid the function. The task library guidelines now recommend naming parameters and option groups for what they hold instead.
-
-### v0.22.0
-
-- Recommend open-ended minimum requirements, such as `bake = ">=0.20"`, for task libraries and task binaries, instead of `bake = "0"`: a requirement that excludes the `bake` a task binary selects makes Cargo link a second `bake`, whose tasks are not discovered.
-- Add option groups: `#[derive(bake::Options)]` on a struct makes its fields named options, and `#[bake(flatten)] target: Target` adds them to a task, so tasks that share options declare their names, defaults, and help once. Fields take the same options as task parameters, except `positional`, `context`, and `input`, and a group can flatten another. A name used twice in one task is reported when the task is registered.
-- Name the task in errors about its parameters, such as `task "measure": duplicate parameter "package"`, which reported only the parameter.
 
 <!-- bake-readme:releases:end -->
 
