@@ -38,7 +38,8 @@ fn add(left: i64, right: i64) -> Result<i64> {
 
 #[bake::task]
 fn previous(context: &mut Context) -> Result<Value> {
-    Ok(context.previous().clone())
+    // A task that does not read a stream receives the previous result whole.
+    Ok(context.previous().unwrap().clone())
 }
 
 #[bake::task]
@@ -336,6 +337,25 @@ fn join(#[bake(input)] words: Words) -> Result<String> {
         .map(|words| words.join(" "))
 }
 
+/// Describe what a task reading a stream sees of the previous result, and
+/// what a task it calls that takes its input whole receives.
+#[bake::task]
+fn peek(context: &mut Context, #[bake(input)] _items: bake::Stream) -> Result<Value> {
+    let nested = |context: &mut Context, task: &str, arguments: &[&str]| {
+        context
+            .call(task, arguments)
+            .map_err(|error| error.to_string())
+            .err()
+    };
+    Ok(serde_json::json!({
+        "previous": context.previous(),
+        "whole": nested(context, "double", &[]),
+        "stream": nested(context, "first", &["1"]),
+        "output": nested(context, "output:json", &[]),
+        "null": nested(context, "null", &[]),
+    }))
+}
+
 /// Pass a stream on unchanged, item by item.
 #[bake::task]
 fn pass(#[bake(input)] items: bake::Stream) -> Result<bake::Stream> {
@@ -441,6 +461,7 @@ fn registry() -> Registry {
         naturals_task(),
         fallible_task(),
         pass_task(),
+        peek_task(),
         describe_task(),
         hygiene::tally_task(),
         hygiene::relay_task(),
@@ -791,7 +812,7 @@ fn explicit_output_consumes_previous_value_and_returns_it() {
         context.call("output", &["--format", "json"]).unwrap(),
         "Sam."
     );
-    assert_eq!(*context.previous(), "Sam.");
+    assert_eq!(context.previous(), Some(&Value::from("Sam.")));
     assert_eq!(context.call("null", &[]).unwrap(), "Sam.");
 }
 
@@ -1011,6 +1032,45 @@ fn tasks_read_streams_item_by_item() {
     assert_eq!(
         context.call("first", &["1"]).unwrap(),
         serde_json::json!([3])
+    );
+}
+
+#[test]
+fn a_stream_being_read_is_not_also_a_value() {
+    // While a task reads a stream, the previous result is no value, and a
+    // task it calls that takes its input whole is told so, not given null.
+    assert_eq!(
+        data(&["rows", "2", "::", "peek"]),
+        serde_json::json!({
+            "previous": null,
+            "whole": "double: the previous result was a stream that has already been read",
+            "stream": "first: the previous result was a stream that has already been read",
+            "output": "output:json: the previous result was a stream that has already been read",
+            "null": "null: the previous result was a stream that has already been read",
+        })
+    );
+    // Like any failed call, a called task whose stream fails while it is read
+    // whole leaves the previous result as it was.
+    let mut context = registry().context(".");
+    context.call("add", &["20", "1"]).unwrap();
+    assert!(context.call("fallible", &["3", "1"]).is_err());
+    assert_eq!(context.previous(), Some(&serde_json::json!(21)));
+    assert_eq!(context.call("double", &[]).unwrap(), serde_json::json!(42));
+    // `null` discards a stream unread, and passes a value on.
+    assert_eq!(
+        data(&["rows", "2", "::", "null", "::", "double"]),
+        Value::Null
+    );
+    assert_eq!(
+        data(&["add", "1", "2", "::", "null", "::", "double"]),
+        serde_json::json!(6)
+    );
+    // An array is read item by item too, but stays the previous value.
+    let mut context = registry().context(".");
+    context.call("values", &[]).unwrap();
+    assert_eq!(
+        context.call("peek", &[]).unwrap()["previous"],
+        serde_json::json!([3, 5, 8])
     );
 }
 
@@ -1751,7 +1811,7 @@ fn streamed_results_are_written_item_by_item() {
     );
     let mut context = registry().context(".");
     assert_eq!(context.call("rows", &["2"]).unwrap(), collected);
-    assert_eq!(*context.previous(), collected);
+    assert_eq!(context.previous(), Some(&collected));
 
     // An output task that wrote a stream has used it up.
     assert_eq!(

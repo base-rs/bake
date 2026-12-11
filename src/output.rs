@@ -71,48 +71,34 @@ pub(crate) fn inferred_format(file: &Path) -> Option<OutputFormat> {
 #[crate::task(output, builtin)]
 pub fn output(
     context: &mut Context,
-    #[bake(input)] input: Value,
     file: Option<PathBuf>,
     format: Option<OutputFormat>,
 ) -> Result<Value> {
-    write(context, input, file, format)
+    write(context, file, format)
 }
 
 /// Write the value returned by the previous task as text: its text form, or
 /// for a structured value without one, an outline of `key: value` lines.
 #[crate::task(name = "output:text", output, builtin)]
-pub fn text(
-    context: &mut Context,
-    #[bake(input)] input: Value,
-    file: Option<PathBuf>,
-) -> Result<Value> {
-    write(context, input, file, Some(OutputFormat::Text))
+pub fn text(context: &mut Context, file: Option<PathBuf>) -> Result<Value> {
+    write(context, file, Some(OutputFormat::Text))
 }
 
 /// Write the value returned by the previous task as indented JSON.
 #[crate::task(name = "output:json", output, builtin)]
-pub fn json(
-    context: &mut Context,
-    #[bake(input)] input: Value,
-    file: Option<PathBuf>,
-) -> Result<Value> {
-    write(context, input, file, Some(OutputFormat::Json))
+pub fn json(context: &mut Context, file: Option<PathBuf>) -> Result<Value> {
+    write(context, file, Some(OutputFormat::Json))
 }
 
 /// Write the value returned by the previous task, which must be an array, as
 /// one compact JSON value per line.
 #[crate::task(name = "output:ndjson", output, builtin)]
-pub fn ndjson(
-    context: &mut Context,
-    #[bake(input)] input: Value,
-    file: Option<PathBuf>,
-) -> Result<Value> {
-    write(context, input, file, Some(OutputFormat::Ndjson))
+pub fn ndjson(context: &mut Context, file: Option<PathBuf>) -> Result<Value> {
+    write(context, file, Some(OutputFormat::Ndjson))
 }
 
 fn write(
     context: &mut Context,
-    input: Value,
     file: Option<PathBuf>,
     format: Option<OutputFormat>,
 ) -> Result<Value> {
@@ -124,6 +110,7 @@ fn write(
         // The stream is used up: keeping its items would hold them all.
         return Ok(Value::Null);
     }
+    let input = context.previous_value()?.clone();
     let contents = match (format, context.previous_text()) {
         (OutputFormat::Text, Some(text)) => format_text(text),
         _ => format_value(&input, format)?,
@@ -194,10 +181,14 @@ fn emit(
     Ok(())
 }
 
-/// Consume a previous result without writing it.
+/// Consume a previous result without writing it: a value is passed on, and a
+/// stream is discarded without being read.
 #[crate::task(output, builtin)]
-pub fn null(#[bake(input)] input: Value) -> Result<Value> {
-    Ok(input)
+pub fn null(context: &mut Context) -> Result<Value> {
+    if context.take_stream().is_some() {
+        return Ok(Value::Null);
+    }
+    context.previous_value().cloned()
 }
 
 pub(crate) fn builtins() -> Vec<crate::Task> {
@@ -287,7 +278,7 @@ mod tests {
         fs::create_dir(&destination).unwrap();
         let mut context = crate::Registry::new().context(directory.path());
 
-        assert!(output(&mut context, Value::Null, Some(destination), None).is_err());
+        assert!(output(&mut context, Some(destination), None).is_err());
     }
 
     fn items(values: Vec<Result<Value>>) -> Items {

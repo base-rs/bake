@@ -119,7 +119,7 @@ fn errors(
 cargo bake input:ndjson --file events.ndjson :: errors :: output:ndjson
 ```
 
-A task with a `bake::Value` input still receives a stream read into an array, and `Context::call` returns a streamed result as an array. Inside a task that reads a stream, `Context::previous()` is `null`, since the items are in the stream, and items it does not read are not read at all, so their errors are not reported, as with `head`.
+A task with a `bake::Value` input still receives a stream read into an array, and `Context::call` returns a streamed result as an array. Inside a task that reads a stream, `Context::previous()` is `None`, since the items are in the stream, and a task it calls that reads the previous result, whole, as a stream, or to write or discard it, fails, rather than receiving `null`; when the previous result was an array, it stays the previous value. Items a task does not read are not read at all, so their errors are not reported, as with `head`.
 
 The built-in `output` task also works in a chain. Its input is the previous task's result, and it returns that result for further processing:
 
@@ -153,7 +153,7 @@ The entire chain is parsed and supplied values are type-checked before the first
 Each invocation receives the same `Context`. It provides:
 
 - `root()` — the project root determined by the launcher.
-- `previous()` — the previous successful task's structured result.
+- `previous()` — the previous successful task's result, or `None` when it is a stream the running task is reading item by item; a task's `#[bake(input)]` parameter is the way to receive it.
 - `insert`, `get`, `get_mut` — shared state indexed by Rust type.
 - `call("task:name", &["--argument", "value"])` — invoke one task by its full registered name.
 - `call_if_registered("task:name", &[...])` — invoke an optional task, returning `None` if it is not registered.

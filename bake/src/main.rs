@@ -31,11 +31,8 @@ fn add(left: i64, right: i64) -> Result<i64> {
 
 /// Wrap the preceding task's result, demonstrating task-chain composition.
 #[bake::task]
-fn result(context: &mut Context) -> Result<Value> {
-    bake::value(std::collections::BTreeMap::from([(
-        "previous",
-        context.previous().clone(),
-    )]))
+fn result(#[bake(input)] previous: Value) -> Result<Value> {
+    bake::value(std::collections::BTreeMap::from([("previous", previous)]))
 }
 
 /// Check all workspace crates with Cargo. Arguments never pass through a shell.
