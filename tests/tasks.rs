@@ -287,6 +287,19 @@ fn first(#[bake(input)] items: bake::Stream, count: usize) -> Result<Vec<Value>>
     items.take(count).collect()
 }
 
+/// Tasks in a module with an item named like a generated local, which the
+/// generated code must not resolve its own locals against.
+mod hygiene {
+    #[allow(dead_code, non_upper_case_globals)]
+    static task: u8 = 0;
+
+    /// A project's own output task, counting the items of the result.
+    #[bake::task(output)]
+    pub fn tally(#[bake(input)] numbers: Vec<u64>) -> bake::Result<usize> {
+        Ok(numbers.len())
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct Plan {
     tag: String,
@@ -422,6 +435,7 @@ fn registry() -> Registry {
         fallible_task(),
         pass_task(),
         describe_task(),
+        hygiene::tally_task(),
         double_task(),
         join_task(),
     ] {
@@ -1109,6 +1123,11 @@ fn input_parameters_take_the_previous_result_as_their_type() {
             .to_string()
             .starts_with("describe: input: invalid type: string"),
         "{mismatch}"
+    );
+    // A project's own output task receives a streamed result read whole.
+    assert_eq!(
+        data(&["fallible", "3", "9", "::", "hygiene:tally"]),
+        serde_json::json!(3)
     );
     // An optional input is absent at the start of a chain.
     assert_eq!(data(&["double"]), Value::Null);

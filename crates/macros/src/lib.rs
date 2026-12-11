@@ -251,8 +251,10 @@ fn expand(
         let settings = options(&mut argument.attrs)?;
         let parameter_type = argument.ty.as_ref();
         if settings.input {
-            if matches!(parameter_type, Type::Reference(_))
-                || has_input
+            if matches!(
+                parameter_type,
+                Type::Reference(_) | Type::ImplTrait(_) | Type::Infer(_)
+            ) || has_input
                 || settings.default.is_some()
                 || settings.named
                 || settings.positional
@@ -269,7 +271,7 @@ fn expand(
             input_type = Some(parameter_type.clone());
             bindings.push(quote!(
                 let #identifier: #parameter_type =
-                    <#parameter_type as #runtime::Input>::from_context(#invocation_context)?;
+                    <#parameter_type as #runtime::__private::Input>::from_context(#invocation_context)?;
             ));
             call_arguments.push(quote!(#identifier));
             continue;
@@ -346,13 +348,14 @@ fn expand(
         task
     };
     // The input type says whether the task reads a stream unread.
+    let generated_task = format_ident!("__bake_task", span = proc_macro2::Span::mixed_site());
     let task = match &input_type {
         Some(input_type) => quote!({
-            let task = #task;
-            if <#input_type as #runtime::Input>::READS_STREAM {
-                #runtime::__private::reads_stream(task)
+            let #generated_task = #task;
+            if <#input_type as #runtime::__private::Input>::READS_STREAM {
+                #runtime::__private::reads_stream(#generated_task)
             } else {
-                task
+                #generated_task
             }
         }),
         None => task,

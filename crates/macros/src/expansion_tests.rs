@@ -31,6 +31,8 @@ fn rejects_unsupported_signatures() {
         "fn example(#[bake(help)] value: String) {}",
         "fn example(#[bake(help = 42)] value: String) {}",
         "fn example(#[bake(input)] value: &Value) {}",
+        "fn example(#[bake(input)] value: impl Serialize) {}",
+        "fn example(#[bake(input)] value: _) {}",
         "fn example(#[bake(input)] first: Value, #[bake(input)] second: Value) {}",
         "fn example(#[bake(input)] first: Stream, #[bake(input)] second: Value) {}",
         "fn example(#[bake(input)] items: &Stream) {}",

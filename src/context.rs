@@ -181,9 +181,10 @@ impl Context {
             .get(&invocation.name)
             .ok_or_else(|| Error::new(format!("unknown task {:?}", invocation.name)))?;
         let (handler, handles_output) = (task.invoke, task.produces_output());
-        // Output tasks write a stream item by item, and tasks that read a
-        // stream receive it unread; other tasks receive it read.
-        if !handles_output && !task.reads_stream {
+        // Tasks that read a stream, such as the built-in output tasks, receive
+        // it unread; other tasks, including a project's own output tasks,
+        // receive it read.
+        if !task.reads_stream {
             self.collect_stream()?;
         }
         self.depth += 1;
@@ -325,7 +326,9 @@ mod tests {
                 Task::new("streaming", "Stream.", vec![], streaming_task),
                 Task::new("relay", "Call streaming.", vec![], relay_task),
                 Task::new("value", "Value.", vec![], value_task),
-                Task::new("write", "Write.", vec![], output_task).handles_output(),
+                Task::new("write", "Write.", vec![], output_task)
+                    .handles_output()
+                    .reads_stream(),
             ] {
                 registry.register(task).unwrap();
             }

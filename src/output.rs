@@ -202,11 +202,13 @@ pub fn null(#[bake(input)] input: Value) -> Result<Value> {
 
 pub(crate) fn builtins() -> Vec<crate::Task> {
     vec![
-        output_task().builtin(),
-        text_task().builtin(),
-        json_task().builtin(),
-        ndjson_task().builtin(),
-        null_task().builtin(),
+        // They take the stream themselves, to write it item by item, or for
+        // `null`, to discard it unread.
+        output_task().builtin().reads_stream(),
+        text_task().builtin().reads_stream(),
+        json_task().builtin().reads_stream(),
+        ndjson_task().builtin().reads_stream(),
+        null_task().builtin().reads_stream(),
     ]
 }
 

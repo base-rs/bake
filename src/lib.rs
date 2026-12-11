@@ -32,6 +32,7 @@ mod text_form;
 #[doc(hidden)]
 pub mod __private {
     pub use crate::choices::{ChoicesOf, HasChoices, NoChoices, with_choices};
+    pub use crate::input_parameter::Input;
     pub use crate::registry::{TASK_REGISTRATIONS, TaskRegistration};
     pub use crate::stream::{
         FallibleStreamResult, ResultOf, StreamResult, ValueResult, reads_stream,
@@ -47,7 +48,6 @@ pub use bake_macros::{Choices, Options, task};
 pub use choices::Choices;
 pub use context::Context;
 pub use error::{Error, Result};
-pub use input_parameter::Input;
 pub use options::Options;
 pub use output_format::OutputFormat;
 /// Compatibility name for [`OutputFormat`].
