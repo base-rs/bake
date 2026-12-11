@@ -12,7 +12,8 @@ use std::process::ExitCode;
 /// A task binary's `main` is `fn main() -> ExitCode { bake::main() }`, so how
 /// task binaries run and report errors is maintained in Bake rather than in
 /// each project. `RUST_LOG` selects which diagnostics are shown, defaulting to
-/// `info`, but never hides the error that fails the command. Diagnostics and
+/// `info`, with a warning when it is not a valid filter, but never hides the
+/// error that fails the command. Diagnostics and
 /// errors are terminal text when stderr is a terminal and newline-delimited
 /// JSON otherwise; `CONSOLE_OUTPUT=json` or `CONSOLE_OUTPUT=text` chooses
 /// instead.
@@ -25,16 +26,28 @@ pub fn main() -> ExitCode {
 }
 
 /// Install `base-console` for the diagnostics tasks emit, filtered by
-/// `RUST_LOG`, or by its default filter when the variable is invalid. A
-/// subscriber the process already installed is kept.
+/// `RUST_LOG`. A subscriber the process already installed is kept.
 fn install_console() {
-    let _ = filtered(Console::default().with_env_filter()).try_init();
+    install(Console::default().with_env_filter());
 }
 
-/// A console filtered by `RUST_LOG`, or by its default filter when the
-/// variable is invalid.
-fn filtered<Error>(console: std::result::Result<Console, Error>) -> Console {
-    console.unwrap_or_default()
+/// Install `console`, or when `RUST_LOG` is not a valid filter, a console with
+/// the default filter and a warning that says so, since otherwise the
+/// diagnostics it meant to select would silently not appear.
+fn install<Error: std::fmt::Display>(console: std::result::Result<Console, Error>) {
+    match console {
+        Ok(console) => {
+            let _ = console.try_init();
+        }
+        Err(error) => {
+            let _ = Console::default().try_init();
+            tracing::warn!(
+                target: "bake",
+                %error,
+                "RUST_LOG is not a valid filter, so it is ignored and diagnostics at info and above are shown"
+            );
+        }
+    }
 }
 
 /// Report an error through `console`, and convert the result to an exit code.
@@ -162,8 +175,24 @@ mod tests {
     }
 
     #[test]
-    fn an_invalid_filter_falls_back_to_the_default() {
-        let _ = filtered::<()>(Err(()));
+    fn an_invalid_filter_falls_back_to_the_default_with_a_warning() {
+        let buffer = Buffer::default();
+        let console = Console::default()
+            .with_format(OutputFormat::Json)
+            .with_writer(buffer.clone());
+        tracing::subscriber::with_default(console.subscriber(), || {
+            install(Err("invalid filter directive"));
+        });
+        let text = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
+        let event: serde_json::Value = serde_json::from_str(text.trim()).unwrap();
+        assert_eq!(event["level"], "WARN");
+        assert_eq!(event["fields"]["error"], "invalid filter directive");
+        assert!(
+            event["fields"]["message"]
+                .as_str()
+                .unwrap()
+                .starts_with("RUST_LOG is not a valid filter")
+        );
     }
 
     #[test]
