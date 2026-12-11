@@ -336,8 +336,10 @@ fn expand(
                 };
                 #runtime::__private::set_text(#invocation_context, text);
                 #[allow(unused_imports)]
-                use #runtime::__private::{FallibleStreamResult as _, StreamResult as _, ValueResult as _};
-                (&&&#runtime::__private::ResultOf::of(&output))
+                use #runtime::__private::{
+                    ErrorStreamResult as _, MessageStreamResult as _, StreamResult as _, ValueResult as _,
+                };
+                (&&&&#runtime::__private::ResultOf::of(&output))
                     .bake_result_kind()
                     .finish(#invocation_context, output)
             })
