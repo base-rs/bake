@@ -40,6 +40,11 @@ pub mod __private {
     };
     pub use crate::task_error::{BakeKind, Kind, MessageKind, StdKind};
     pub use crate::task_name::TaskName;
+
+    /// Mark a task as one of Bake's own.
+    pub fn builtin(task: crate::Task) -> crate::Task {
+        task.builtin()
+    }
     pub use crate::text_form::{DataText, DisplayText, TextForm, ValueText, set as set_text};
     pub use linkme;
 }

@@ -30,7 +30,6 @@ pub(crate) struct Invocation {
 #[doc(hidden)]
 pub struct TaskRegistration {
     pub factory: fn() -> Task,
-    pub builtin: bool,
 }
 
 #[linkme::distributed_slice]
@@ -79,9 +78,6 @@ impl Registry {
     fn discover_from(registrations: &[TaskRegistration]) -> Result<Self> {
         let mut registry = Self::new();
         for registration in registrations {
-            if registration.builtin {
-                continue;
-            }
             let task = (registration.factory)();
             // A project's own `list`, `help`, or `output` replaces the
             // built-in; any other duplicate name is an error.
@@ -686,7 +682,6 @@ mod tests {
     fn propagates_discovery_output_and_writer_errors() {
         static INVALID_REGISTRATIONS: [TaskRegistration; 1] = [TaskRegistration {
             factory: invalid_task,
-            builtin: false,
         }];
         assert!(Registry::discover_from(&INVALID_REGISTRATIONS).is_err());
 
@@ -694,22 +689,13 @@ mod tests {
         fn list() -> Task {
             Task::new("list", "A project listing.", vec![], handler)
         }
-        let replacing = [TaskRegistration {
-            factory: list,
-            builtin: false,
-        }];
+        let replacing = [TaskRegistration { factory: list }];
         let registry = Registry::discover_from(&replacing).unwrap();
         assert_eq!(registry.tasks["list"].description(), "A project listing.");
         assert!(!registry.tasks["list"].builtin);
         let twice = [
-            TaskRegistration {
-                factory: list,
-                builtin: false,
-            },
-            TaskRegistration {
-                factory: list,
-                builtin: false,
-            },
+            TaskRegistration { factory: list },
+            TaskRegistration { factory: list },
         ];
         assert!(Registry::discover_from(&twice).is_err());
         fn invalid_list() -> Task {
@@ -717,17 +703,14 @@ mod tests {
         }
         let invalid = [TaskRegistration {
             factory: invalid_list,
-            builtin: false,
         }];
         assert!(Registry::discover_from(&invalid).is_err());
         let duplicate_registrations = [
             TaskRegistration {
                 factory: inspection_task,
-                builtin: false,
             },
             TaskRegistration {
                 factory: inspection_task,
-                builtin: false,
             },
         ];
         assert!(
