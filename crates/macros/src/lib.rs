@@ -362,16 +362,27 @@ fn expand(
         }),
         None => task,
     };
-    let builtin = syn::LitBool::new(builtin, proc_macro2::Span::call_site());
+    // A built-in task has its plain name and is not discovered: the registry
+    // starts with it.
+    if builtin {
+        return Ok(quote! {
+            #function
+
+            #(#conditional_attributes)*
+            #[doc = "Generated Bake task descriptor."]
+            #visibility fn #descriptor_name() -> #runtime::Task {
+                const #resolved_name: &str = #command_name;
+                #runtime::__private::builtin(#task)
+            }
+        });
+    }
     Ok(quote! {
         #function
 
         #(#conditional_attributes)*
         #[doc = "Generated Bake task descriptor."]
         #visibility fn #descriptor_name() -> #runtime::Task {
-            const #resolved_name: &str = if #builtin {
-                #command_name
-            } else {
+            const #resolved_name: &str = {
                 const STORAGE: #runtime::__private::TaskName<{ module_path!().len() + #command_name.len() + 1 }> =
                     #runtime::__private::TaskName::new(
                         #command_name,
@@ -393,7 +404,6 @@ fn expand(
         static #registration_name: #runtime::__private::TaskRegistration =
             #runtime::__private::TaskRegistration {
                 factory: #descriptor_name,
-                builtin: #builtin,
             };
     })
 }

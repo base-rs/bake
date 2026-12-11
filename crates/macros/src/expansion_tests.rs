@@ -247,7 +247,9 @@ fn expands_optional_repeated_context_and_named_parameters() {
     assert!(output.contains("repeated ()"));
     assert!(output.contains("default (\"7\")"));
     assert!(output.contains("help (\"A numeric default.\")"));
-    assert!(output.contains("builtin : true"));
+    // A built-in is marked as one and is not registered for discovery.
+    assert!(output.contains("__private :: builtin"));
+    assert!(!output.contains("TASK_REGISTRATIONS"));
     assert!(output.contains("Describe the generated task."));
 }
 

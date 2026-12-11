@@ -141,7 +141,7 @@ pub(crate) fn help(context: &mut Context, task: String) -> Result<Help> {
 }
 
 pub(crate) fn builtins() -> Vec<Task> {
-    vec![list_task().builtin(), help_task().builtin()]
+    vec![list_task(), help_task()]
 }
 
 /// List each task with the first paragraph of its description.

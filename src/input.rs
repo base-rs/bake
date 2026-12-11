@@ -134,10 +134,10 @@ fn json_lines(source: String, reader: Box<dyn BufRead>) -> Items {
 
 pub(crate) fn builtins() -> Vec<crate::Task> {
     vec![
-        input_task().builtin(),
-        text_task().builtin(),
-        lines_task().builtin(),
-        json_task().builtin(),
-        ndjson_task().builtin(),
+        input_task(),
+        text_task(),
+        lines_task(),
+        json_task(),
+        ndjson_task(),
     ]
 }

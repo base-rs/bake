@@ -195,11 +195,11 @@ pub(crate) fn builtins() -> Vec<crate::Task> {
     vec![
         // They take the stream themselves, to write it item by item, or for
         // `null`, to discard it unread.
-        output_task().builtin().reads_stream(),
-        text_task().builtin().reads_stream(),
-        json_task().builtin().reads_stream(),
-        ndjson_task().builtin().reads_stream(),
-        null_task().builtin().reads_stream(),
+        output_task().reads_stream(),
+        text_task().reads_stream(),
+        json_task().reads_stream(),
+        ndjson_task().reads_stream(),
+        null_task().reads_stream(),
     ]
 }
 

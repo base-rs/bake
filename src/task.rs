@@ -46,6 +46,8 @@ impl Task {
         self
     }
 
+    /// Mark a task as one of Bake's own, which the registry starts with and a
+    /// project's task of the same name replaces.
     pub(crate) fn builtin(mut self) -> Self {
         self.builtin = true;
         self
