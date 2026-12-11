@@ -8,7 +8,8 @@ use std::str::FromStr;
 /// Built-in result encodings accepted by the default `output` task.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OutputFormat {
-    /// Plain text for strings and pretty JSON for structured values. Named
+    /// A result's text form: plain text for strings, and an outline of
+    /// `key: value` lines for structured values without one. Named
     /// `text` on the command line, which also accepts the former name `raw`.
     Text,
     /// Indented JSON.

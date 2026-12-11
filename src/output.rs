@@ -1,6 +1,7 @@
 // Released under the MIT License.
 // Copyright, 2026, by Samuel Williams.
 
+use crate::outline::outline;
 use crate::stream::Stream;
 use crate::{Context, Error, OutputFormat, Result, Value};
 use std::fs;
@@ -13,7 +14,7 @@ fn format_value(value: &Value, format: OutputFormat) -> Result<String> {
         OutputFormat::Text => match value {
             Value::String(text) => text.clone(),
             Value::Null => String::new(),
-            value => pretty_json(value),
+            value => outline(value),
         },
         OutputFormat::Json => pretty_json(value),
         OutputFormat::Ndjson => {
@@ -77,8 +78,8 @@ pub fn output(
     write(context, input, file, format)
 }
 
-/// Write the value returned by the previous task as text: strings as they
-/// are, and structured values as JSON.
+/// Write the value returned by the previous task as text: its text form, or
+/// for a structured value without one, an outline of `key: value` lines.
 #[crate::task(name = "output:text", output, builtin)]
 pub fn text(
     context: &mut Context,

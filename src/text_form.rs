@@ -8,10 +8,12 @@
 //! depth, so the most specific rule that applies is chosen at compile time:
 //!
 //! 1. A [`Value`] or a floating-point number is data: it has no text form,
-//!    even though it implements `Display`, so it is written as it always
-//!    was. (`Display` would write `3.0` as `3`.)
+//!    even though it implements `Display`, so it is written as an outline,
+//!    as a result without `Display` is. (`Display` would write `3.0` as `3`,
+//!    and a `Value` as compact JSON.)
 //! 2. Any other [`Display`] value's text form is its `Display` output.
-//! 3. Anything else has no text form, and the `text` format writes it as JSON.
+//! 3. Anything else has no text form, and the `text` format writes it as an
+//!    outline of `key: value` lines.
 
 use crate::{Context, Value};
 use std::fmt::Display;

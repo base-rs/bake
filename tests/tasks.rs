@@ -348,6 +348,14 @@ fn registry() -> Registry {
     registry
 }
 
+/// The final result of `arguments` as data, by ending the chain with
+/// `:: output:json`.
+fn data(arguments: &[&str]) -> Value {
+    let mut arguments = arguments.to_vec();
+    arguments.extend(["::", "output:json"]);
+    serde_json::from_str(&run(&arguments).unwrap()).unwrap()
+}
+
 fn run(arguments: &[&str]) -> Result<String> {
     registry().run_arguments(
         ".",
@@ -389,8 +397,7 @@ fn named_arguments_use_two_tokens_and_boolean_flags_may_omit_the_value() {
         "Sam!\n"
     );
     assert_eq!(
-        serde_json::from_str::<Value>(&run(&["collect_files", "--recursive", "a"]).unwrap())
-            .unwrap(),
+        data(&["collect_files", "--recursive", "a"]),
         serde_json::json!([["a"], true])
     );
     assert!(run(&["greet", "Sam", "--excited", "yes"]).is_err());
@@ -401,10 +408,10 @@ fn named_arguments_use_two_tokens_and_boolean_flags_may_omit_the_value() {
 #[test]
 fn optional_and_repeated_values_and_hyphenated_names() {
     assert_eq!(
-        serde_json::from_str::<Value>(&run(&["options"]).unwrap()).unwrap(),
+        data(&["options"]),
         serde_json::json!([null, [], "releases.md"])
     );
-    let output = run(&[
+    let output = data(&[
         "options",
         "--output",
         "some file",
@@ -414,52 +421,39 @@ fn optional_and_repeated_values_and_hyphenated_names() {
         "two",
         "--release-path",
         "changes.md",
-    ])
-    .unwrap();
+    ]);
     assert_eq!(
-        serde_json::from_str::<Value>(&output).unwrap(),
+        output,
         serde_json::json!(["some file", ["one", "two"], "changes.md"])
     );
 }
 
 #[test]
 fn positional_variadic_arguments_consume_values_until_the_chain_separator() {
-    assert_eq!(
-        serde_json::from_str::<Value>(&run(&["collect_files"]).unwrap()).unwrap(),
-        serde_json::json!([[], false])
-    );
+    assert_eq!(data(&["collect_files"]), serde_json::json!([[], false]));
 
     assert_eq!(
-        serde_json::from_str::<Value>(&run(&["collect_files", "one.md", "two.md"]).unwrap())
-            .unwrap(),
+        data(&["collect_files", "one.md", "two.md"]),
         serde_json::json!([["one.md", "two.md"], false])
     );
 
     assert_eq!(
-        serde_json::from_str::<Value>(
-            &run(&["collect_files", "one.md", "two.md", "::", "previous",]).unwrap()
-        )
-        .unwrap(),
+        data(&["collect_files", "one.md", "two.md", "::", "previous"]),
         serde_json::json!([["one.md", "two.md"], false])
     );
 
     assert_eq!(
-        serde_json::from_str::<Value>(&run(&["collect_files", "one.md", "previous"]).unwrap())
-            .unwrap(),
+        data(&["collect_files", "one.md", "previous"]),
         serde_json::json!([["one.md", "previous"], false])
     );
 
     assert_eq!(
-        serde_json::from_str::<Value>(
-            &run(&["collect_files", "one.md", "two.md", "--recursive", "true",]).unwrap()
-        )
-        .unwrap(),
+        data(&["collect_files", "one.md", "two.md", "--recursive", "true"]),
         serde_json::json!([["one.md", "two.md"], true])
     );
 
     assert_eq!(
-        serde_json::from_str::<Value>(&run(&["collect_files", "--", "--input.md"]).unwrap())
-            .unwrap(),
+        data(&["collect_files", "--", "--input.md"]),
         serde_json::json!([["--input.md"], false])
     );
 
@@ -859,8 +853,7 @@ fn macro_identifiers_do_not_shadow_user_arguments() {
 
 #[test]
 fn option_groups_add_named_options_to_tasks() {
-    let parse =
-        |arguments: &[&str]| -> Value { serde_json::from_str(&run(arguments).unwrap()).unwrap() };
+    let parse = |arguments: &[&str]| -> Value { data(arguments) };
     assert_eq!(
         parse(&["measure", "probe", "--profile", "release"]),
         serde_json::json!(["probe", "app", [], null, false, "release", 6])
@@ -983,22 +976,18 @@ fn option_groups_clash_with_each_other_and_combine_with_positional_arguments() {
         "debug release"
     );
 
-    let parsed: Value = serde_json::from_str(
-        &run(&[
-            "collect_target",
-            "audio",
-            "--profile",
-            "debug",
-            "first.wav",
-            "--package",
-            "player",
-            "second.wav",
-            "::",
-            "previous",
-        ])
-        .unwrap(),
-    )
-    .unwrap();
+    let parsed: Value = data(&[
+        "collect_target",
+        "audio",
+        "--profile",
+        "debug",
+        "first.wav",
+        "--package",
+        "player",
+        "second.wav",
+        "::",
+        "previous",
+    ]);
     assert_eq!(
         parsed,
         serde_json::json!(["audio", "player", "debug", ["first.wav", "second.wav"]])
@@ -1103,10 +1092,7 @@ fn tasks_declared_in_a_function_body_may_share_a_parameters_name() {
 fn output_shorthands_select_their_format() {
     assert_eq!(run(&["greet", "Sam", "output:json"]).unwrap(), "\"Sam.\"\n");
     assert_eq!(run(&["values", "output:ndjson"]).unwrap(), "3\n5\n8\n");
-    assert_eq!(
-        run(&["values", "output:text"]).unwrap(),
-        "[\n  3,\n  5,\n  8\n]\n"
-    );
+    assert_eq!(run(&["values", "output:text"]).unwrap(), "- 3\n- 5\n- 8\n");
     // `--json` has been removed in favour of ending the chain with `output:json`.
     let removed = run(&["--json", "greet", "Sam"]).unwrap_err().to_string();
     assert!(
@@ -1156,12 +1142,9 @@ fn display_results_have_a_text_form() {
         "{\n  \"packages\": 2\n}\n2 packages\n"
     );
     // A task's own result decides, not one from a task it called.
-    assert_eq!(run(&["summary_data"]).unwrap(), "{\n  \"packages\": 3\n}\n");
+    assert_eq!(run(&["summary_data"]).unwrap(), "packages: 3\n");
     // A following task's result replaces the text form.
-    assert_eq!(
-        run(&["summary", "values"]).unwrap(),
-        "[\n  3,\n  5,\n  8\n]\n"
-    );
+    assert_eq!(run(&["summary", "values"]).unwrap(), "- 3\n- 5\n- 8\n");
 
     let mut context = registry().context(".");
     context.call("summary", &[]).unwrap();

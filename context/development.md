@@ -20,7 +20,8 @@ Bake is a Cargo-compatible task runner inspired by Samuel Williams's Ruby Bake. 
 - src/output_format.rs: supported output formats and their names.
 - src/stream.rs: compile-time detection of streamed results, iterators of serializable items, for the generated adapter.
 - src/text_form.rs: compile-time choice of a result's text form, its `Display` output, for the generated adapter.
-- src/output.rs: replaceable default output, text/JSON/NDJSON formatting, the `output:*` shorthand tasks,, and null sink.
+- src/output.rs: replaceable default output, text/JSON/NDJSON formatting, the `output:*` shorthand tasks, and null sink.
+- src/outline.rs: the outline of `key: value` lines that the `text` format writes for structured results without a text form.
 - src/context.rs: shared state, project root, previous result, nested calls.
 - crates/macros/: task attribute and generated adapters; re-exported by bake.
 - [bake-releases](https://github.com/base-rs/bake-releases): release-document parsing and reusable notes/update tasks.
