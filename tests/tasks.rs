@@ -651,7 +651,7 @@ fn positional_variadic_arguments_consume_values_until_the_chain_separator() {
         serde_json::json!([["--input.md"], false])
     );
 
-    let help = registry().help(Some("collect_files")).unwrap();
+    let help = run(&["help", "collect_files"]).unwrap();
     assert!(
         help.contains("<files: String>...  Files to collect."),
         "{help}"
@@ -1684,10 +1684,8 @@ fn help_is_available_anywhere_in_a_tasks_arguments() {
             .starts_with("Usage: collect_files")
     );
     assert!(
-        registry()
-            .help(Some("gret"))
-            .err()
-            .unwrap()
+        run(&["help", "gret"])
+            .unwrap_err()
             .to_string()
             .contains("did you mean \"greet\"?")
     );
@@ -1737,12 +1735,6 @@ fn output_shorthands_select_their_format() {
     assert_eq!(run(&["greet", "Sam", "output:json"]).unwrap(), "\"Sam.\"\n");
     assert_eq!(run(&["values", "output:ndjson"]).unwrap(), "3\n5\n8\n");
     assert_eq!(run(&["values", "output:text"]).unwrap(), "- 3\n- 5\n- 8\n");
-    // `--json` has been removed in favour of ending the chain with `output:json`.
-    let removed = run(&["--json", "greet", "Sam"]).unwrap_err().to_string();
-    assert!(
-        removed.contains("end the chain with `:: output:json`"),
-        "{removed}"
-    );
     assert_eq!(
         run(&["greet", "Sam", "output:text", "output:json"]).unwrap(),
         "Sam.\n\"Sam.\"\n"

@@ -3,6 +3,9 @@
 ## Unreleased
 
 - Stop accepting `output --format raw`, the former name of `text`; use `text`. `OutputFormat` and `InputFormat` now come from `#[derive(bake::Choices)]`, so an unknown format reports `unknown value "..."; use ...`, as for other choices.
+- Rename `Task::handles_output()` to `Task::output()` and `Task::produces_output()` to `Task::is_output()`, after `#[bake::task(output)]`.
+- Remove `Registry::help()`, which duplicated the `help` and `list` tasks: run `help TASK` or `list` instead, as `cargo bake TASK --help` and `cargo bake --list` do.
+- Remove the error that a leading `--json` gave since 0.24; it is now an unknown task like any other.
 
 ## v0.27.0
 

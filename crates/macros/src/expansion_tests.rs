@@ -182,7 +182,7 @@ fn output_and_previous_input_options_expand() {
     )
     .unwrap()
     .to_string();
-    assert!(output.contains("handles_output"));
+    assert!(output.contains(". output ()"));
     assert!(output.contains("TASK_REGISTRATIONS"));
     assert!(output.contains("Input > :: from_context"));
     // Fallible streams of standard errors are the most specific result kind.

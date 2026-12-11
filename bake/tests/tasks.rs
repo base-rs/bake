@@ -171,7 +171,7 @@ fn default_registry_exposes_the_builtin_tasks() {
 
     assert!(names.contains(&"output"));
     assert!(names.contains(&"null"));
-    assert!(registry.help(Some("missing")).is_err());
+    assert!(registry.tasks().all(|task| task.name() != "missing"));
     if let Err(error) = bake::Registry::new().run() {
         assert!(error.to_string().contains("unknown task"));
     }
