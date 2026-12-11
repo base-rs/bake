@@ -33,7 +33,7 @@ pub mod __private {
     pub use crate::choices::{ChoicesOf, HasChoices, NoChoices, with_choices};
     pub use crate::registry::{TASK_REGISTRATIONS, TaskRegistration};
     pub use crate::stream::{
-        FallibleStreamResult, ResultOf, StreamResult, ValueResult, stream_input,
+        FallibleStreamResult, ResultOf, StreamResult, ValueResult, reads_stream, stream_input,
     };
     pub use crate::task_error::{BakeKind, Kind, MessageKind, StdKind};
     pub use crate::task_name::TaskName;

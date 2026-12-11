@@ -104,7 +104,7 @@ Task functions return `Result<Output, Error>` where `Output` implements `serde::
 
 A task can stream a large result by returning an iterator whose items implement `Serialize`, such as `Result<impl Iterator<Item = Row>>`. Output tasks write each item as it is produced, without holding the whole result: for `text`, a string item as it is and any other item as one line of JSON, so a stream of strings prints plain lines such as log lines; for `ndjson`, exactly one line of JSON per item; and for `json`, an array written element by element. Use `ndjson` when each item must be one line, since a string item can contain line breaks. Any other following task, or a caller using `Context::call`, receives the items collected into an array. An output task that writes a stream uses it up, so a task after it receives `null`, and `null` discards a stream without reading it.
 
-A task reads a stream item by item with a `#[bake(input)] items: bake::Stream<T>` parameter, which yields `bake::Result<T>`: a stream arrives unread, an array as its elements, and `null`, as at the start of a chain, as no items, while any other result is an error. Each item is deserialized into `T` as it is read, and one that does not fit is an error naming the task and the item. A task that returns an iterator of `bake::Result` items streams each `Ok` value and fails the command at the first `Err`, so a filter passes its input's errors on and memory stays flat from one end of the chain to the other:
+A task reads a stream item by item with a `#[bake(input)] items: bake::Stream<T>` parameter, which yields `bake::Result<T>`: a stream arrives unread, an array as its elements, and `null`, as at the start of a chain, as no items, while any other result is an error. Each item is deserialized into `T` as it is read, and one that does not fit is an error naming the task and the item. A task that returns an iterator of `bake::Result` items streams each `Ok` value and fails the command at the first `Err` that is read, so a filter passes its input's errors on and memory stays flat from one end of the chain to the other. Wherever it is read, an item's error is reported against the task that produced the stream:
 
 ```rust
 #[bake::task]
@@ -119,7 +119,7 @@ fn errors(
 cargo bake input:ndjson --file events.ndjson :: errors :: output:ndjson
 ```
 
-A task with a `bake::Value` input still receives a stream read into an array, and `Context::call` returns a streamed result as an array.
+A task with a `bake::Value` input still receives a stream read into an array, and `Context::call` returns a streamed result as an array. Inside a task that reads a stream, `Context::previous()` is `null`, since the items are in the stream, and items it does not read are not read at all, so their errors are not reported, as with `head`.
 
 The built-in `output` task also works in a chain. Its input is the previous task's result, and it returns that result for further processing:
 

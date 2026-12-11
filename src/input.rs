@@ -81,7 +81,9 @@ fn open(context: &Context, file: Option<PathBuf>) -> Result<(String, Box<dyn Buf
         }
         None => (
             "standard input".to_owned(),
-            Box::new(std::io::stdin().lock()),
+            // Read without holding the lock, which is not reentrant, so a
+            // task reading this stream can still read standard input.
+            Box::new(BufReader::new(std::io::stdin())),
         ),
     })
 }

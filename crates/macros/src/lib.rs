@@ -278,7 +278,7 @@ fn expand(
                 reads_stream = true;
                 bindings.push(quote!(
                     let #identifier: #parameter_type =
-                        #runtime::__private::stream_input(#invocation_context, #resolved_name)?;
+                        #runtime::__private::stream_input(#invocation_context)?;
                 ));
             } else {
                 bindings.push(
@@ -360,7 +360,7 @@ fn expand(
         task
     };
     let task = if reads_stream {
-        quote!(#task.reads_stream())
+        quote!(#runtime::__private::reads_stream(#task))
     } else {
         task
     };

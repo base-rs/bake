@@ -37,14 +37,13 @@ pub(crate) type Items = Box<dyn Iterator<Item = Result<Value>>>;
 /// at that point.
 pub struct Stream<T = Value> {
     items: Items,
-    task: String,
     index: usize,
     item: PhantomData<fn() -> T>,
 }
 
 impl<T> Stream<T> {
-    /// The previous result as a stream for `task`.
-    fn from_context(context: &mut Context, task: &str) -> Result<Self> {
+    /// The previous result as a stream.
+    fn from_context(context: &mut Context) -> Result<Self> {
         let items: Items = match context.take_stream() {
             Some(items) => items,
             None => match context.previous().clone() {
@@ -59,7 +58,6 @@ impl<T> Stream<T> {
         };
         Ok(Self {
             items,
-            task: task.to_owned(),
             index: 0,
             item: PhantomData,
         })
@@ -74,7 +72,7 @@ impl<T: DeserializeOwned> Iterator for Stream<T> {
         self.index += 1;
         Some(item.and_then(|value| {
             serde_json::from_value(value)
-                .map_err(|error| Error::new(format!("{}: item {}: {error}", self.task, self.index)))
+                .map_err(|error| Error::new(format!("item {}: {error}", self.index)))
         }))
     }
 }
@@ -83,15 +81,19 @@ impl<T> fmt::Debug for Stream<T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("Stream")
-            .field("task", &self.task)
             .field("read", &self.index)
             .finish_non_exhaustive()
     }
 }
 
 /// The previous result as the stream a task's `#[bake(input)]` parameter reads.
-pub fn stream_input<T>(context: &mut Context, task: &str) -> Result<Stream<T>> {
-    Stream::from_context(context, task)
+pub fn stream_input<T>(context: &mut Context) -> Result<Stream<T>> {
+    Stream::from_context(context)
+}
+
+/// Mark the task as reading the previous result as a stream.
+pub fn reads_stream(task: crate::Task) -> crate::Task {
+    task.reads_stream()
 }
 
 pub struct ResultOf<T>(PhantomData<T>);
@@ -174,13 +176,10 @@ mod tests {
     use crate::Registry;
 
     #[test]
-    fn streams_describe_their_task_and_progress() {
+    fn streams_describe_their_progress() {
         let mut context = Registry::new().context(".");
-        let mut stream: Stream = stream_input(&mut context, "count").unwrap();
+        let mut stream: Stream = stream_input(&mut context).unwrap();
         assert!(stream.next().is_none());
-        assert_eq!(
-            format!("{stream:?}"),
-            "Stream { task: \"count\", read: 0, .. }"
-        );
+        assert_eq!(format!("{stream:?}"), "Stream { read: 0, .. }");
     }
 }

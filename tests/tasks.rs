@@ -287,6 +287,12 @@ fn first(#[bake(input)] items: bake::Stream, count: usize) -> Result<Vec<Value>>
     items.take(count).collect()
 }
 
+/// Pass a stream on unchanged, item by item.
+#[bake::task]
+fn pass(#[bake(input)] items: bake::Stream) -> Result<bake::Stream> {
+    Ok(items)
+}
+
 /// Count without end: a stream that can only be read lazily.
 #[bake::task]
 fn naturals() -> Result<impl Iterator<Item = u64>> {
@@ -385,6 +391,7 @@ fn registry() -> Registry {
         first_task(),
         naturals_task(),
         fallible_task(),
+        pass_task(),
     ] {
         registry.register(task).unwrap();
     }
@@ -893,9 +900,14 @@ fn input_tasks_report_the_source_and_line_that_failed() {
 
 #[test]
 fn tasks_read_streams_item_by_item() {
-    // Only the items read are produced, so an endless stream works.
+    // Only the items read are produced, so an endless stream works, also
+    // through tasks that pass it on.
     assert_eq!(
         data(&["naturals", "::", "first", "3"]),
+        serde_json::json!([0, 1, 2])
+    );
+    assert_eq!(
+        data(&["naturals", "::", "pass", "::", "pass", "::", "first", "3"]),
         serde_json::json!([0, 1, 2])
     );
     // An array is read as its elements, and null, as at the start of a
@@ -967,9 +979,14 @@ fn typed_streams_filter_items_and_pass_on_errors() {
         mismatch.contains("errors: item 2: missing field `message`"),
         "{mismatch}"
     );
-    // An error from the stream read passes through the filter.
-    let unreadable = run("broken.ndjson").unwrap_err().to_string();
-    assert!(unreadable.contains("broken.ndjson:2"), "{unreadable}");
+    // An error from reading the file passes through the filter, still the
+    // input task's.
+    let unreadable = run("broken.ndjson").unwrap_err();
+    let unreadable = unreadable.to_string();
+    assert!(
+        unreadable.starts_with("input:ndjson: ") && unreadable.contains("broken.ndjson:2: "),
+        "{unreadable}"
+    );
 }
 
 #[test]
@@ -980,16 +997,21 @@ fn fallible_streams_fail_at_their_first_error() {
         &["fallible", "3", "1", "::", "output:ndjson"],
         &["fallible", "3", "1", "::", "first", "3"],
     ] {
-        let error = run(arguments).unwrap_err().to_string();
-        assert!(error.contains("number 1 failed"), "{arguments:?}: {error}");
+        // Wherever it is read, the error is the producing task's.
+        let error = run(arguments).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "fallible: number 1 failed",
+            "{arguments:?}"
+        );
     }
     let mut context = registry().context(".");
-    assert!(
+    assert_eq!(
         context
             .call("fallible", &["3", "1"])
             .unwrap_err()
-            .to_string()
-            .contains("number 1 failed")
+            .to_string(),
+        "fallible: number 1 failed"
     );
 }
 

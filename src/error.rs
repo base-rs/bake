@@ -15,6 +15,10 @@ pub struct Error {
     repr: Repr,
     /// What went wrong, and in which task, for reporting.
     kind: Option<(Kind, Option<String>)>,
+    /// Whether the error is reported against its task as it is, rather than
+    /// against the task it reaches: a streamed item's error, owned by the
+    /// command-line task that produced the stream.
+    owned: bool,
 }
 
 /// The kind of an error, as reported: an unknown task, an invalid command
@@ -70,6 +74,7 @@ impl Error {
                 source: None,
             },
             kind: None,
+            owned: false,
         }
     }
 
@@ -81,6 +86,7 @@ impl Error {
                 source: Some(source.into()),
             },
             kind: None,
+            owned: false,
         }
     }
 
@@ -92,6 +98,7 @@ impl Error {
             Err(error) => Self {
                 repr: Repr::Error(error),
                 kind: None,
+                owned: false,
             },
         }
     }
@@ -101,7 +108,11 @@ impl Error {
     pub(crate) fn into_source(self) -> Source {
         match self.repr {
             Repr::Error(error) => error,
-            repr @ Repr::Message { .. } => Box::new(Self { repr, kind: None }),
+            repr @ Repr::Message { .. } => Box::new(Self {
+                repr,
+                kind: None,
+                owned: false,
+            }),
         }
     }
 
@@ -114,6 +125,23 @@ impl Error {
     /// This error as `bake::main()` reports it. When the error's own message
     /// is just its task's name, the task is reported as a field and the chain
     /// starts at its cause.
+    /// This error reported against `task`, which produced the stream it was
+    /// read from, unless it already belongs to a task. An `owned` error is
+    /// passed on as it is by the tasks it reaches.
+    pub(crate) fn produced_by(self, task: &str, owned: bool) -> Self {
+        if self.owned {
+            return self;
+        }
+        let mut error =
+            Self::with_source(task, self.into_source()).with_kind(Kind::Failure, Some(task));
+        error.owned = owned;
+        error
+    }
+
+    pub(crate) fn owned(&self) -> bool {
+        self.owned
+    }
+
     pub(crate) fn report(&self) -> Report {
         let (kind, task) = match &self.kind {
             Some((kind, task)) => (Some(*kind), task.clone()),

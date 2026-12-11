@@ -41,7 +41,7 @@ impl Task {
     /// Mark a task as reading the previous result as a stream, so a streamed
     /// result reaches it unread instead of collected into an array. Tasks with
     /// a `#[bake(input)]` [`Stream`](crate::Stream) parameter are marked.
-    pub fn reads_stream(mut self) -> Self {
+    pub(crate) fn reads_stream(mut self) -> Self {
         self.reads_stream = true;
         self
     }

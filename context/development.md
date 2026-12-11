@@ -42,7 +42,7 @@ The task binary links reusable task libraries through dependencies declared in `
 - The core is synchronous. An async runtime can be owned by an individual task.
 - A chain shares one Context. Nested calls use full registered names and update previous() on success. Calls are limited to 64 nested invocations.
 - The registry includes `output` and `null`. It invokes `output` after the last task unless that task handles output. Reusable namespace imports skip these built-ins.
-- `#[bake(input)] value: bake::Value` injects the previous result, read whole; `#[bake(input)] items: bake::Stream<T>` reads it item by item, and marks the task with `Task::reads_stream`, so a stream reaches it unread. The default output task returns that result after writing it, so later tasks can reuse it.
+- `#[bake(input)] value: bake::Value` injects the previous result, read whole; `#[bake(input)] items: bake::Stream<T>` reads it item by item, and the macro marks the task as reading streams, so a stream reaches it unread. An item's error is attributed once, to the task that produced the stream, when `Context::invoke` takes the stream on, and tasks it passes through leave it so. The default output task returns that result after writing it, so later tasks can reuse it.
 - Supplied values are validated before execution, then parsed by generated adapters. Default expressions run at invocation time.
 - Required scalars are positional; `Option` and `Vec` are named by default. The opt-in positional `Vec` is unbounded and ends only at `::` or the end of the invocation, so it must be the last positional argument.
 - Release documents use unindented ATX headings and fenced code blocks. This is a deliberate narrow document format, not a complete CommonMark parser.

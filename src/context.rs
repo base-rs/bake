@@ -203,7 +203,12 @@ impl Context {
             _ => None,
         };
         self.depth -= 1;
+        // A streamed item's error that reached this task stays with the task
+        // that produced it.
         let result = result.map_err(|error| {
+            if error.owned() {
+                return error;
+            }
             Error::with_source(invocation.name.clone(), error.into_source())
                 .with_kind(Kind::Failure, Some(&invocation.name))
         })?;
@@ -213,7 +218,13 @@ impl Context {
         }
         // A stream is left unread until a following task needs it; an output
         // task that wrote it has used it up.
-        self.stream = stream;
+        // An item's error belongs to this task, wherever it is read; from a
+        // command-line task, it is reported against it as it is.
+        let owned = self.depth == 0;
+        self.stream = stream.map(|items| -> Items {
+            let name = invocation.name.clone();
+            Box::new(items.map(move |item| item.map_err(|error| error.produced_by(&name, owned))))
+        });
         self.previous = result.clone();
         Ok(result)
     }
@@ -294,6 +305,59 @@ mod tests {
                 .unwrap_err()
                 .to_string()
                 .contains("write failed")
+        );
+    }
+
+    fn relay_task(context: &mut Context, _: &Arguments) -> Result<Value> {
+        context.call("streaming", &[])
+    }
+
+    fn output_task(context: &mut Context, _: &Arguments) -> Result<Value> {
+        let items = context.take_stream().unwrap();
+        items.collect::<Result<Vec<_>>>().map(Value::Array)
+    }
+
+    #[test]
+    fn stream_errors_are_reported_against_the_task_that_produced_them() {
+        let failure = |arguments: &[&str]| {
+            let mut registry = Registry::new();
+            for task in [
+                Task::new("streaming", "Stream.", vec![], streaming_task),
+                Task::new("relay", "Call streaming.", vec![], relay_task),
+                Task::new("value", "Value.", vec![], value_task),
+                Task::new("write", "Write.", vec![], output_task).handles_output(),
+            ] {
+                registry.register(task).unwrap();
+            }
+            let arguments: Vec<_> = arguments
+                .iter()
+                .map(|argument| (*argument).to_owned())
+                .collect();
+            let report = registry
+                .run_arguments(".", &arguments)
+                .unwrap_err()
+                .report();
+            (report.task, report.kind, report.chain.to_string())
+        };
+        // Read by an output task, by a task taking the whole value, or by the
+        // default output, an item's error is the producer's.
+        let produced = (
+            Some("streaming".to_owned()),
+            Some("failure"),
+            "bad item".to_owned(),
+        );
+        assert_eq!(failure(&["streaming", "::", "write"]), produced);
+        assert_eq!(failure(&["streaming", "::", "value"]), produced);
+        assert_eq!(failure(&["streaming"]), produced);
+        // Read for a task that called the producer, it is reported against
+        // that task, with the producer as its cause.
+        assert_eq!(
+            failure(&["relay"]),
+            (
+                Some("relay".to_owned()),
+                Some("failure"),
+                "streaming".to_owned()
+            )
         );
     }
 
