@@ -185,7 +185,10 @@ fn emit(
 /// stream is discarded without being read.
 #[crate::task(output, builtin)]
 pub fn null(context: &mut Context) -> Result<Value> {
-    Ok(context.previous().cloned().unwrap_or(Value::Null))
+    if context.take_stream().is_some() {
+        return Ok(Value::Null);
+    }
+    context.previous_value().cloned()
 }
 
 pub(crate) fn builtins() -> Vec<crate::Task> {

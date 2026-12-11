@@ -352,6 +352,7 @@ fn peek(context: &mut Context, #[bake(input)] _items: bake::Stream) -> Result<Va
         "whole": nested(context, "double", &[]),
         "stream": nested(context, "first", &["1"]),
         "output": nested(context, "output:json", &[]),
+        "null": nested(context, "null", &[]),
     }))
 }
 
@@ -1042,10 +1043,29 @@ fn a_stream_being_read_is_not_also_a_value() {
         data(&["rows", "2", "::", "peek"]),
         serde_json::json!({
             "previous": null,
-            "whole": "double: the previous result is a stream that is already being read item by item",
-            "stream": "first: the previous result is a stream that is already being read item by item",
-            "output": "output:json: the previous result is a stream that is already being read item by item",
+            "whole": "double: the previous result was a stream that has already been read",
+            "stream": "first: the previous result was a stream that has already been read",
+            "output": "output:json: the previous result was a stream that has already been read",
+            "null": "null: the previous result was a stream that has already been read",
         })
+    );
+    // A called task's stream that fails while it is read whole has been read
+    // too, so the tasks called after it are told so.
+    let mut context = registry().context(".");
+    assert!(context.call("fallible", &["3", "1"]).is_err());
+    assert_eq!(context.previous(), None);
+    assert_eq!(
+        context.call("double", &[]).unwrap_err().to_string(),
+        "double: the previous result was a stream that has already been read"
+    );
+    // `null` discards a stream unread, and passes a value on.
+    assert_eq!(
+        data(&["rows", "2", "::", "null", "::", "double"]),
+        Value::Null
+    );
+    assert_eq!(
+        data(&["add", "1", "2", "::", "null", "::", "double"]),
+        serde_json::json!(6)
     );
     // An array is read item by item too, but stays the previous value.
     let mut context = registry().context(".");

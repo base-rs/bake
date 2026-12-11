@@ -18,9 +18,10 @@ enum Previous {
     Value(Value),
     /// A streamed result, not yet read.
     Stream(Items),
-    /// A streamed result that the running task has taken to read item by
-    /// item, so it cannot also be read whole.
-    Taken,
+    /// A streamed result that has already been read: taken by the running
+    /// task to read item by item, or read whole and failed partway, so it
+    /// cannot be read again.
+    Read,
 }
 
 /// Execution state shared by a chain of tasks and their nested calls.
@@ -69,15 +70,15 @@ impl Context {
     pub fn root(&self) -> &Path {
         &self.root
     }
-    /// The previous task's result, or `None` while it is a stream: one that
-    /// is not read yet, or that the running task has taken to read item by
-    /// item, as a task with a `#[bake(input)]` [`Stream`](crate::Stream)
-    /// parameter or an output task does. Any other task receives a streamed
-    /// result read whole.
+    /// The previous task's result, or `None` when it is a stream that has
+    /// already been read: taken by the running task to read item by item, as a
+    /// task with a `#[bake(input)]` [`Stream`](crate::Stream) parameter does,
+    /// or failed while a called task's result was read whole. Any other task
+    /// receives a streamed result read whole, so it sees `Some`.
     pub fn previous(&self) -> Option<&Value> {
         match &self.previous {
             Previous::Value(value) => Some(value),
-            Previous::Stream(_) | Previous::Taken => None,
+            Previous::Stream(_) | Previous::Read => None,
         }
     }
     /// The previous result's text form: its `Display` output, when the task's
@@ -129,7 +130,7 @@ impl Context {
     /// Take the previous result's stream to read item by item, if it is one
     /// not yet read.
     pub(crate) fn take_stream(&mut self) -> Option<Items> {
-        match std::mem::replace(&mut self.previous, Previous::Taken) {
+        match std::mem::replace(&mut self.previous, Previous::Read) {
             Previous::Stream(items) => Some(items),
             previous => {
                 self.previous = previous;
@@ -137,18 +138,19 @@ impl Context {
             }
         }
     }
-    /// Read a stream left by the previous task into its result.
+    /// Read a stream left by the previous task into its result. If an item
+    /// fails, the stream stays read, with no result.
     fn collect_stream(&mut self) -> Result<()> {
         if let Some(items) = self.take_stream() {
             self.previous = Previous::Value(Value::Array(items.collect::<Result<_>>()?));
         }
         Ok(())
     }
-    /// The previous result read whole, once a stream has been read; a stream
-    /// the running task has taken cannot be.
+    /// The previous result read whole; a stream that has already been read
+    /// cannot be.
     pub(crate) fn previous_value(&self) -> Result<&Value> {
         self.previous().ok_or_else(|| {
-            Error::new("the previous result is a stream that is already being read item by item")
+            Error::new("the previous result was a stream that has already been read")
         })
     }
     pub fn insert<State: Any>(&mut self, state: State) {
