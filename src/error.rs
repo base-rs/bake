@@ -15,9 +15,8 @@ pub struct Error {
     repr: Repr,
     /// What went wrong, and in which task, for reporting.
     kind: Option<(Kind, Option<String>)>,
-    /// Whether the error is reported against its task as it is, rather than
-    /// against the task it reaches: a streamed item's error, owned by the
-    /// command-line task that produced the stream.
+    /// Whether the error belongs to the task that produced the stream it was
+    /// read from, so the tasks it reaches pass it on as it is.
     owned: bool,
 }
 
@@ -122,17 +121,23 @@ impl Error {
         self
     }
 
-    /// This error reported against `task`, which produced the stream it was
-    /// read from, unless it already belongs to a task. An `owned` error is
-    /// passed on as it is by the tasks it reaches.
-    pub(crate) fn produced_by(self, task: &str, owned: bool) -> Self {
+    /// This error as one of `task`'s, which produced the stream it was read
+    /// from, unless it already belongs to the task that produced it.
+    pub(crate) fn produced_by(self, task: &str) -> Self {
         if self.owned {
             return self;
         }
         let mut error =
             Self::with_source(task, self.into_source()).with_kind(Kind::Failure, Some(task));
-        error.owned = owned;
+        error.owned = true;
         error
+    }
+
+    /// This error as an ordinary failure of the task that produced it, which
+    /// the task it reaches wraps as it would any other error.
+    pub(crate) fn disowned(mut self) -> Self {
+        self.owned = false;
+        self
     }
 
     pub(crate) fn owned(&self) -> bool {
