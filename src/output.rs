@@ -9,31 +9,29 @@ use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 
+/// A value written whole. An array is written as JSON or NDJSON as a stream
+/// of its elements would be.
 fn format_value(value: &Value, format: OutputFormat) -> Result<String> {
-    let mut output = match format {
-        OutputFormat::Text => match value {
-            Value::String(text) => text.clone(),
-            Value::Null => String::new(),
-            value => outline(value),
-        },
-        OutputFormat::Json => pretty_json(value),
-        OutputFormat::Ndjson => {
-            let Value::Array(values) = value else {
-                return Err(Error::new("ndjson output requires an array result"));
-            };
+    match (format, value) {
+        (OutputFormat::Text, Value::String(text)) => Ok(format_text(text)),
+        (OutputFormat::Text, Value::Null) => Ok(String::new()),
+        (OutputFormat::Text, value) => Ok(format_text(&outline(value))),
+        (OutputFormat::Json | OutputFormat::Ndjson, Value::Array(values)) => {
             let mut output = String::new();
-            for value in values {
-                output.push_str(&compact_json(value));
-                output.push('\n');
-            }
-            return Ok(output);
+            emit(
+                Box::new(values.clone().into_iter().map(Ok)),
+                format,
+                &mut |text| {
+                    output.push_str(text);
+                    Ok(())
+                },
+            )
+            .unwrap_or_else(|error| unreachable!("values always write to a string: {error}"));
+            Ok(output)
         }
-    };
-
-    if !output.is_empty() && !output.ends_with('\n') {
-        output.push('\n');
+        (OutputFormat::Json, value) => Ok(format_text(&pretty_json(value))),
+        (OutputFormat::Ndjson, _) => Err(Error::new("ndjson output requires an array result")),
     }
-    Ok(output)
 }
 
 fn format_text(text: &str) -> String {
@@ -267,6 +265,20 @@ mod tests {
             ]))
         };
         assert_eq!(inferred_format(&path), None);
+    }
+
+    #[test]
+    fn arrays_are_written_as_json_values_are() {
+        for value in [
+            serde_json::json!([]),
+            serde_json::json!([1, "two\nlines", null]),
+            serde_json::json!([[], {}, [1, [2]], {"a": {"b": [3, {}]}}]),
+        ] {
+            assert_eq!(
+                format_value(&value, OutputFormat::Json).unwrap(),
+                format!("{}\n", serde_json::to_string_pretty(&value).unwrap())
+            );
+        }
     }
 
     #[test]
