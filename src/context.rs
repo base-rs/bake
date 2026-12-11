@@ -12,6 +12,17 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
+/// The previous task's result: a value, or a stream until it is read.
+enum Previous {
+    /// A result read whole.
+    Value(Value),
+    /// A streamed result, not yet read.
+    Stream(Items),
+    /// A streamed result that the running task has taken to read item by
+    /// item, so it cannot also be read whole.
+    Taken,
+}
+
 /// Execution state shared by a chain of tasks and their nested calls.
 ///
 /// A context is synchronous and confined to its caller. No global current
@@ -19,7 +30,7 @@ use std::sync::Arc;
 pub struct Context {
     root: PathBuf,
     registry: Arc<Registry>,
-    previous: Value,
+    previous: Previous,
     /// The previous result's text form, if its type implements `Display`.
     previous_text: Option<String>,
     /// The text form the running task's adapter recorded, and its call depth.
@@ -32,8 +43,6 @@ pub struct Context {
     writer: Option<Box<dyn Write>>,
     /// The first error writing to `writer` from `write_output`.
     write_error: Option<Error>,
-    /// The previous result's items, when it is a stream not yet read.
-    stream: Option<Items>,
     /// The stream the running task's adapter recorded, and its call depth.
     pending_stream: Option<(usize, Items)>,
 }
@@ -43,7 +52,7 @@ impl Context {
         Self {
             root,
             registry,
-            previous: Value::Null,
+            previous: Previous::Value(Value::Null),
             previous_text: None,
             pending_text: None,
             state: HashMap::new(),
@@ -51,7 +60,6 @@ impl Context {
             terminal_output: String::new(),
             writer: None,
             write_error: None,
-            stream: None,
             pending_stream: None,
         }
     }
@@ -61,8 +69,16 @@ impl Context {
     pub fn root(&self) -> &Path {
         &self.root
     }
-    pub fn previous(&self) -> &Value {
-        &self.previous
+    /// The previous task's result, or `None` while it is a stream: one that
+    /// is not read yet, or that the running task has taken to read item by
+    /// item, as a task with a `#[bake(input)]` [`Stream`](crate::Stream)
+    /// parameter or an output task does. Any other task receives a streamed
+    /// result read whole.
+    pub fn previous(&self) -> Option<&Value> {
+        match &self.previous {
+            Previous::Value(value) => Some(value),
+            Previous::Stream(_) | Previous::Taken => None,
+        }
     }
     /// The previous result's text form: its `Display` output, when the task's
     /// result type implements `Display` and is not a [`Value`]. The `text`
@@ -110,15 +126,30 @@ impl Context {
     pub(crate) fn set_stream(&mut self, stream: Items) {
         self.pending_stream = Some((self.depth, stream));
     }
+    /// Take the previous result's stream to read item by item, if it is one
+    /// not yet read.
     pub(crate) fn take_stream(&mut self) -> Option<Items> {
-        self.stream.take()
+        match std::mem::replace(&mut self.previous, Previous::Taken) {
+            Previous::Stream(items) => Some(items),
+            previous => {
+                self.previous = previous;
+                None
+            }
+        }
     }
     /// Read a stream left by the previous task into its result.
     fn collect_stream(&mut self) -> Result<()> {
-        if let Some(stream) = self.stream.take() {
-            self.previous = Value::Array(stream.collect::<Result<_>>()?);
+        if let Some(items) = self.take_stream() {
+            self.previous = Previous::Value(Value::Array(items.collect::<Result<_>>()?));
         }
         Ok(())
+    }
+    /// The previous result read whole, once a stream has been read; a stream
+    /// the running task has taken cannot be.
+    pub(crate) fn previous_value(&self) -> Result<&Value> {
+        self.previous().ok_or_else(|| {
+            Error::new("the previous result is a stream that is already being read item by item")
+        })
     }
     pub fn insert<State: Any>(&mut self, state: State) {
         self.state.insert(TypeId::of::<State>(), Box::new(state));
@@ -158,7 +189,7 @@ impl Context {
         // report as it would any other.
         self.invoke(invocations.remove(0))?;
         self.collect_stream().map_err(Error::disowned)?;
-        Ok(self.previous.clone())
+        self.previous_value().cloned()
     }
 
     /// Invoke a registered task if it exists, returning `None` when it is absent.
@@ -222,11 +253,15 @@ impl Context {
         // A stream is left unread until a following task needs it; an output
         // task that wrote it has used it up. An item's error belongs to this
         // task, wherever it is read.
-        self.stream = stream.map(|items| -> Items {
-            let name = invocation.name.clone();
-            Box::new(items.map(move |item| item.map_err(|error| error.produced_by(&name))))
-        });
-        self.previous = result.clone();
+        self.previous = match stream {
+            Some(items) => {
+                let name = invocation.name.clone();
+                Previous::Stream(Box::new(
+                    items.map(move |item| item.map_err(|error| error.produced_by(&name))),
+                ))
+            }
+            None => Previous::Value(result.clone()),
+        };
         Ok(result)
     }
 }
@@ -280,7 +315,7 @@ mod tests {
                 .to_string()
                 .contains("bad item")
         );
-        context.stream = Some(failing_stream());
+        context.previous = Previous::Stream(failing_stream());
         assert!(
             context
                 .call("value", &[])
@@ -368,7 +403,7 @@ mod tests {
     fn exposes_root_previous_output_and_typed_state() {
         let mut context = Registry::new().context("project");
         assert_eq!(context.root(), Path::new("project"));
-        assert_eq!(context.previous(), &Value::Null);
+        assert_eq!(context.previous(), Some(&Value::Null));
         assert!(context.get::<usize>().is_none());
         assert!(context.get_mut::<usize>().is_none());
 

@@ -46,7 +46,7 @@ impl<T> Stream<T> {
     pub(crate) fn from_context(context: &mut Context) -> Result<Self> {
         let items: Items = match context.take_stream() {
             Some(items) => items,
-            None => match context.previous().clone() {
+            None => match context.previous_value()?.clone() {
                 Value::Array(values) => Box::new(values.into_iter().map(Ok)),
                 Value::Null => Box::new(std::iter::empty()),
                 _ => {

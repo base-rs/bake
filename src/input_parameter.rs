@@ -38,7 +38,8 @@ mod sealed {
 
 impl<T: DeserializeOwned> Input for T {
     fn from_context(context: &mut Context) -> Result<Self> {
-        T::deserialize(context.previous()).map_err(|error| Error::new(format!("input: {error}")))
+        T::deserialize(context.previous_value()?)
+            .map_err(|error| Error::new(format!("input: {error}")))
     }
 }
 
