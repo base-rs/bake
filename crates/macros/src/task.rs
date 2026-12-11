@@ -4,7 +4,8 @@
 use crate::documentation::documentation;
 use crate::parameter::{Declaration, options, parameter, parameter_list};
 use proc_macro2::{Ident, Span, TokenStream};
-use quote::{format_ident, quote};
+use quote::{format_ident, quote, quote_spanned};
+use syn::spanned::Spanned;
 use syn::{FnArg, ItemFn, LitStr, Pat, Path, Type};
 
 /// The options of `#[bake::task(...)]`.
@@ -15,6 +16,8 @@ struct TaskOptions {
     runtime: Path,
     /// Whether the task is an output task.
     output: bool,
+    /// Where `text` marks the result's `Display` output as its text form.
+    text: Option<Span>,
     /// Whether the task is one of Bake's own.
     builtin: bool,
 }
@@ -26,6 +29,7 @@ impl TaskOptions {
             name: None,
             runtime: syn::parse_quote!(::bake),
             output: false,
+            text: None,
             builtin: false,
         };
         let parser = syn::meta::parser(|meta| {
@@ -38,14 +42,27 @@ impl TaskOptions {
                     return Err(meta.error("duplicate output option"));
                 }
                 options.output = true;
+            } else if meta.path.is_ident("text") {
+                if options.text.is_some() {
+                    return Err(meta.error("duplicate text option"));
+                }
+                options.text = Some(meta.path.span());
             } else if meta.path.is_ident("builtin") {
                 options.builtin = true;
             } else {
-                return Err(meta.error("expected name, runtime, output, or builtin"));
+                return Err(meta.error("expected name, runtime, output, text, or builtin"));
             }
             Ok(())
         });
         parser.parse2(attributes)?;
+        if let Some(text) = options.text
+            && options.output
+        {
+            return Err(syn::Error::new(
+                text,
+                "an output task's text form is its input's, so it cannot also be marked text",
+            ));
+        }
         Ok(options)
     }
 }
@@ -59,6 +76,7 @@ struct Locals {
     arguments: Ident,
     function: Ident,
     output: Ident,
+    rule: Ident,
     error: Ident,
     name: Ident,
     resolved: Ident,
@@ -73,6 +91,7 @@ impl Locals {
             arguments: local("__bake_arguments"),
             function: local("__bake_function"),
             output: local("__bake_output"),
+            rule: local("__bake_rule"),
             error: local("__bake_error"),
             name: local("__BAKE_TASK_NAME"),
             resolved: local("__bake_name"),
@@ -228,6 +247,7 @@ fn task(
         arguments,
         function: task_function,
         output,
+        rule,
         error,
         name,
         task: generated_task,
@@ -241,23 +261,47 @@ fn task(
         call_arguments,
         ..
     } = parameters;
+    // An error about the result, or the task's error, is reported at the
+    // return type, and one about a text form at `text`: the generated code
+    // that needs it is located there, keeping its locals' hygiene.
+    let at = |local: &Ident, span: Span| {
+        let mut local = local.clone();
+        local.set_span(local.span().located_at(span));
+        local
+    };
+    let return_type = match &function.sig.output {
+        syn::ReturnType::Type(_, result) => result.span(),
+        syn::ReturnType::Default => function.sig.span(),
+    };
+    let (error_rule, task_error) = (at(rule, return_type), at(error, return_type));
+    let convert = quote_spanned!(error_rule.span()=> #error_rule.convert(#task_error));
+    let (result, rule) = match options.text {
+        Some(text) => (at(output, text), at(rule, text)),
+        None => (at(output, return_type), at(rule, return_type)),
+    };
+    // A task marked `text` gives its value's `Display` output as its text
+    // form.
+    let call = match options.text {
+        Some(_) => quote_spanned!(rule.span()=> #runtime::__private::text_outcome(#rule, #result)),
+        None => quote_spanned!(rule.span()=> #rule.outcome(#result)),
+    };
     let mut task = quote! {
             #runtime::__private::task(#name, #documentation, #parameter_list, |#context, #arguments| {
                 let #task_function = #function_name;
                 #(#bindings)*
                 let #output = #task_function(#(#call_arguments),*).map_err(|#error| {
                     #[allow(unused_imports)]
-                    use #runtime::__private::{BakeKind as _, MessageKind as _, StdKind as _};
-                    (&&&#runtime::__private::Kind::of(&#error)).bake_error_kind().convert(#error)
+                    use #runtime::__private::{MessageKind as _, SourcedKind as _};
+                    let #error_rule = (&&#runtime::__private::Kind::of(&#error)).bake_error_kind();
+                    #convert
                 })?;
                 #[allow(unused_imports)]
                 use #runtime::__private::{
-                    DataResult as _, DisplayResult as _, ErrorStreamResult as _, MessageStreamResult as _,
-                    OutcomeResult as _, StreamResult as _, ValueResult as _,
+                    MessageStreamResult as _, OutcomeResult as _, SourcedStreamResult as _,
+                    StreamResult as _, ValueResult as _,
                 };
-                (&&&&&&#runtime::__private::ResultOf::of(&#output))
-                    .bake_result_kind()
-                    .outcome(#output)
+                let #rule = (&&&&#runtime::__private::ResultOf::of(&#output)).bake_result_kind();
+                #call
             })
     };
     if options.output {

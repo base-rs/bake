@@ -478,9 +478,15 @@ impl std::fmt::Display for Summary {
     }
 }
 
-#[bake::task]
+#[bake::task(text)]
 fn summary(#[bake(default = 3)] packages: usize) -> Result<Summary> {
     Ok(Summary { packages })
+}
+
+/// Return a summary, as data only.
+#[bake::task]
+fn summary_only_data() -> Result<Summary> {
+    Ok(Summary { packages: 3 })
 }
 
 /// Return the data of a summary computed by a nested call.
@@ -517,6 +523,7 @@ fn registry() -> Registry {
         values_task(),
         measure_task(),
         summary_task(),
+        summary_only_data_task(),
         build_task(),
         rows_task(),
         mixed_task(),
@@ -1764,8 +1771,10 @@ fn output_shorthands_select_their_format() {
 }
 
 #[test]
-fn display_results_have_a_text_form() {
+fn text_tasks_give_their_results_a_text_form() {
     assert_eq!(run(&["summary"]).unwrap(), "3 packages\n");
+    // Only a task marked `text` does, whatever its result's type implements.
+    assert_eq!(run(&["summary_only_data"]).unwrap(), "packages: 3\n");
     assert_eq!(run(&["summary", "output:text"]).unwrap(), "3 packages\n");
     assert_eq!(
         run(&["summary", "::", "output:json"]).unwrap(),
