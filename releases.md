@@ -1,5 +1,9 @@
 # Releases
 
+## Unreleased
+
+- Add the built-in `input`, `input:text`, `input:json`, and `input:ndjson` tasks, the counterparts of the output tasks: they read standard input, or `--file PATH`, as text, one JSON value, or a stream of one JSON value per line, and pass it to the following task, so saved results can be read back and data piped into a chain.
+
 ## v0.25.0
 
 - Say that text output writes a streamed string item as it is, which may span several lines, and that `output:ndjson` is the format with exactly one line per item.

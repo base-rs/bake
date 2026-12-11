@@ -55,6 +55,7 @@ impl Registry {
         };
         for task in output::builtins()
             .into_iter()
+            .chain(crate::input::builtins())
             .chain(crate::help::builtins())
         {
             registry.tasks.insert(task.name.clone(), task);

@@ -14,6 +14,7 @@ mod choices;
 mod context;
 mod error;
 mod help;
+mod input;
 mod options;
 mod outline;
 mod output;

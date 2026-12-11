@@ -112,6 +112,16 @@ cargo bake releases:notes Unreleased output --file notes.txt
 
 Use `--format text`, `--format json`, or `--format ndjson`, or the shorthand tasks `output:text`, `output:json`, and `output:ndjson`, which also accept `--file`: `cargo bake values output:ndjson`. Output tasks return their input, so `output:text --file report.txt output:json` writes both. `raw` is accepted as the former name of `text`. JSON and NDJSON file extensions also select a format, and text is the default for other file extensions. Output files are relative to the project root, and their parent directories must exist. The `null` task consumes a result without printing it. Mark a custom task with `#[bake::task(output)]` if it handles output, or replace the default formatter by defining a task named `output`, which discovery uses in place of the built-in, or with `registry.replace("output", custom_output_task())`. A project task named `list` or `help` replaces those built-ins the same way.
 
+The built-in input tasks are their counterparts: `input:text`, `input:json`, and `input:ndjson` read standard input, or `--file PATH`, until its end, and return it for the following task: the whole input as a string, one JSON value, or a stream of one JSON value per line, skipping blank lines, so a large file is processed item by item. `input` infers the format from a JSON or NDJSON file extension and otherwise reads text, or takes `--format`. A saved result can be read back later, and Bake can take data in a pipeline:
+
+```sh
+cargo bake cargo:setup:github:plan :: output:json --file plan.json
+cargo bake input --file plan.json :: TASK
+cat rows.ndjson | cargo bake input:ndjson :: TASK
+```
+
+An error names the file, or standard input, and for NDJSON the line, and items before an invalid line have already been passed on.
+
 ## Composition and hooks
 
 Chain tasks with `::`. Bare task names also start a new task once the preceding task's positional arguments are filled. An unbounded positional `Vec<T>` consumes all bare arguments through the end of its invocation, so an explicit `::` is required before another task. Explicit separators make intent clearer:
