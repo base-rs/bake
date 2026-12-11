@@ -18,9 +18,8 @@ enum Previous {
     Value(Value),
     /// A streamed result, not yet read.
     Stream(Items),
-    /// A streamed result that has already been read: taken by the running
-    /// task to read item by item, or read whole and failed partway, so it
-    /// cannot be read again.
+    /// A streamed result that the running task has taken to read item by
+    /// item, so it cannot also be read whole.
     Read,
 }
 
@@ -70,11 +69,10 @@ impl Context {
     pub fn root(&self) -> &Path {
         &self.root
     }
-    /// The previous task's result, or `None` when it is a stream that has
-    /// already been read: taken by the running task to read item by item, as a
-    /// task with a `#[bake(input)]` [`Stream`](crate::Stream) parameter does,
-    /// or failed while a called task's result was read whole. Any other task
-    /// receives a streamed result read whole, so it sees `Some`.
+    /// The previous task's result, or `None` when it is a stream that the
+    /// running task has taken to read item by item, as a task with a
+    /// `#[bake(input)]` [`Stream`](crate::Stream) parameter does. Any other
+    /// task receives a streamed result read whole, so it sees `Some`.
     pub fn previous(&self) -> Option<&Value> {
         match &self.previous {
             Previous::Value(value) => Some(value),
@@ -139,7 +137,8 @@ impl Context {
         }
     }
     /// Read a stream left by the previous task into its result. If an item
-    /// fails, the stream stays read, with no result.
+    /// fails, the stream stays read, with no result, for the caller to
+    /// restore what it replaced.
     fn collect_stream(&mut self) -> Result<()> {
         if let Some(items) = self.take_stream() {
             self.previous = Previous::Value(Value::Array(items.collect::<Result<_>>()?));
@@ -188,9 +187,13 @@ impl Context {
         }
         // A task called from Rust returns its whole result, even a stream,
         // and an error in it is the called task's failure, for the caller to
-        // report as it would any other.
-        self.invoke(invocations.remove(0))?;
-        self.collect_stream().map_err(Error::disowned)?;
+        // report as it would any other; like any failed call, it leaves the
+        // previous result as it was.
+        let replaced = self.invoke_replacing(invocations.remove(0))?;
+        if let Err(error) = self.collect_stream() {
+            self.previous = replaced;
+            return Err(error.disowned());
+        }
         self.previous_value().cloned()
     }
 
@@ -204,7 +207,12 @@ impl Context {
         self.call(name, arguments).map(Some)
     }
 
-    pub(crate) fn invoke(&mut self, invocation: Invocation) -> Result<Value> {
+    pub(crate) fn invoke(&mut self, invocation: Invocation) -> Result<()> {
+        self.invoke_replacing(invocation).map(drop)
+    }
+
+    /// Invoke a task, returning the previous result its own replaced.
+    fn invoke_replacing(&mut self, invocation: Invocation) -> Result<Previous> {
         if self.depth >= 64 {
             return Err(Error::new(
                 "task call depth exceeded 64; check for recursive hooks",
@@ -255,16 +263,16 @@ impl Context {
         // A stream is left unread until a following task needs it; an output
         // task that wrote it has used it up. An item's error belongs to this
         // task, wherever it is read.
-        self.previous = match stream {
+        let previous = match stream {
             Some(items) => {
                 let name = invocation.name.clone();
                 Previous::Stream(Box::new(
                     items.map(move |item| item.map_err(|error| error.produced_by(&name))),
                 ))
             }
-            None => Previous::Value(result.clone()),
+            None => Previous::Value(result),
         };
-        Ok(result)
+        Ok(std::mem::replace(&mut self.previous, previous))
     }
 }
 

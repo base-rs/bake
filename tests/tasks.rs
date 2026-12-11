@@ -1049,15 +1049,13 @@ fn a_stream_being_read_is_not_also_a_value() {
             "null": "null: the previous result was a stream that has already been read",
         })
     );
-    // A called task's stream that fails while it is read whole has been read
-    // too, so the tasks called after it are told so.
+    // Like any failed call, a called task whose stream fails while it is read
+    // whole leaves the previous result as it was.
     let mut context = registry().context(".");
+    context.call("add", &["20", "1"]).unwrap();
     assert!(context.call("fallible", &["3", "1"]).is_err());
-    assert_eq!(context.previous(), None);
-    assert_eq!(
-        context.call("double", &[]).unwrap_err().to_string(),
-        "double: the previous result was a stream that has already been read"
-    );
+    assert_eq!(context.previous(), Some(&serde_json::json!(21)));
+    assert_eq!(context.call("double", &[]).unwrap(), serde_json::json!(42));
     // `null` discards a stream unread, and passes a value on.
     assert_eq!(
         data(&["rows", "2", "::", "null", "::", "double"]),
