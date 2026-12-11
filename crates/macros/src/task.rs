@@ -232,7 +232,7 @@ fn task(
         ..
     } = parameters;
     let mut task = quote! {
-            #runtime::Task::new(#name, #documentation, #parameter_list, |#context, #arguments| {
+            #runtime::__private::task(#name, #documentation, #parameter_list, |#context, #arguments| {
                 let #task_function = #function_name;
                 #(#bindings)*
                 let output = #task_function(#(#call_arguments),*).map_err(|error| {
@@ -240,19 +240,14 @@ fn task(
                     use #runtime::__private::{BakeKind as _, MessageKind as _, StdKind as _};
                     (&&&#runtime::__private::Kind::of(&error)).bake_error_kind().convert(error)
                 })?;
-                let text = {
-                    #[allow(unused_imports)]
-                    use #runtime::__private::{DataText as _, DisplayText as _, ValueText as _};
-                    (&&&#runtime::__private::TextForm::of(&output)).bake_text_kind().text(&output)
-                };
-                #runtime::__private::set_text(#context, text);
                 #[allow(unused_imports)]
                 use #runtime::__private::{
-                    ErrorStreamResult as _, MessageStreamResult as _, StreamResult as _, ValueResult as _,
+                    DataResult as _, DisplayResult as _, ErrorStreamResult as _, MessageStreamResult as _,
+                    OutcomeResult as _, StreamResult as _, ValueResult as _,
                 };
-                (&&&&#runtime::__private::ResultOf::of(&output))
+                (&&&&&&#runtime::__private::ResultOf::of(&output))
                     .bake_result_kind()
-                    .finish(#context, output)
+                    .outcome(output)
             })
     };
     if options.output {

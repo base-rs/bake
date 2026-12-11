@@ -3,34 +3,14 @@
 
 //! Streams: results read item by item, and tasks that read them.
 //!
-//! The adapter calls `(&&&&ResultOf::of(&output)).bake_result_kind().finish(context, output)`.
-//! As in `task_error`, method lookup chooses at compile time:
-//!
-//! 1. An [`Iterator`] of `Result<T, E>` items, where `T` implements
-//!    `Serialize`, is a fallible stream: each `Ok` value is an item, and an
-//!    `Err` fails the command when it is read. An `E` that converts into
-//!    `Box<dyn std::error::Error + Send + Sync>`, such as `bake::Error`, any
-//!    `Send + Sync` standard error, a boxed error, `anyhow::Error`, or
-//!    `String`, keeps its sources, and a `bake::Error`, boxed or not, the task
-//!    it belongs to.
-//! 2. Any other `E` that implements [`Display`](std::fmt::Display), such as
-//!    an error that is not `Send`, becomes an error with its message.
-//! 3. Any other [`Iterator`] whose items implement `Serialize` is a stream: its
-//!    items are converted as they are read, and output tasks write each one as
-//!    it arrives, so a large result never has to fit in memory.
-//! 4. Any other result is converted to a [`Value`] at once.
-//!
-//! A task reads the previous result as a stream with a
+//! A task returns a stream as an [`Iterator`], as `outcome` describes, and
+//! reads the previous result as one with a
 //! `#[bake(input)] items: bake::Stream<T>` parameter.
 
 use crate::{Context, Error, Result, Value};
-use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::fmt;
 use std::marker::PhantomData;
-
-/// An error that keeps its sources when it fails a stream.
-type BoxedError = Box<dyn std::error::Error + Send + Sync + 'static>;
 
 /// The items of a streamed result, converted as they are read.
 pub(crate) type Items = Box<dyn Iterator<Item = Result<Value>>>;
@@ -98,116 +78,6 @@ impl<T> fmt::Debug for Stream<T> {
 /// Mark the task as reading the previous result as a stream.
 pub fn reads_stream(task: crate::Task) -> crate::Task {
     task.reads_stream()
-}
-
-pub struct ResultOf<T>(PhantomData<T>);
-
-impl<T> ResultOf<T> {
-    pub fn of(_: &T) -> Self {
-        Self(PhantomData)
-    }
-}
-
-pub struct ErrorStreamed;
-pub struct MessageStreamed;
-pub struct Streamed;
-pub struct Single;
-
-pub trait ErrorStreamResult {
-    fn bake_result_kind(&self) -> ErrorStreamed {
-        ErrorStreamed
-    }
-}
-
-impl<T, Item, E> ErrorStreamResult for &&&ResultOf<T>
-where
-    T: Iterator<Item = std::result::Result<Item, E>> + 'static,
-    Item: Serialize,
-    E: Into<BoxedError>,
-{
-}
-
-pub trait MessageStreamResult {
-    fn bake_result_kind(&self) -> MessageStreamed {
-        MessageStreamed
-    }
-}
-
-impl<T, Item, E> MessageStreamResult for &&ResultOf<T>
-where
-    T: Iterator<Item = std::result::Result<Item, E>> + 'static,
-    Item: Serialize,
-    E: fmt::Display,
-{
-}
-
-pub trait StreamResult {
-    fn bake_result_kind(&self) -> Streamed {
-        Streamed
-    }
-}
-
-impl<T> StreamResult for &ResultOf<T>
-where
-    T: Iterator + 'static,
-    T::Item: Serialize,
-{
-}
-
-pub trait ValueResult {
-    fn bake_result_kind(&self) -> Single {
-        Single
-    }
-}
-
-impl<T> ValueResult for ResultOf<T> {}
-
-impl ErrorStreamed {
-    pub fn finish<T, Item, E>(self, context: &mut Context, output: T) -> Result<Value>
-    where
-        T: Iterator<Item = std::result::Result<Item, E>> + 'static,
-        Item: Serialize,
-        E: Into<BoxedError>,
-    {
-        // A `bake::Error` comes back as it is, keeping the task it belongs to.
-        context.set_stream(Box::new(output.map(|item| {
-            item.map_err(|error| Error::from_boxed(error.into()))
-                .and_then(crate::value)
-        })));
-        Ok(Value::Null)
-    }
-}
-
-impl MessageStreamed {
-    pub fn finish<T, Item, E>(self, context: &mut Context, output: T) -> Result<Value>
-    where
-        T: Iterator<Item = std::result::Result<Item, E>> + 'static,
-        Item: Serialize,
-        E: fmt::Display,
-    {
-        context.set_stream(Box::new(output.map(|item| {
-            item.map_err(|error| Error::new(error.to_string()))
-                .and_then(crate::value)
-        })));
-        Ok(Value::Null)
-    }
-}
-
-impl Streamed {
-    pub fn finish<T>(self, context: &mut Context, output: T) -> Result<Value>
-    where
-        T: Iterator + 'static,
-        T::Item: Serialize,
-    {
-        context.set_stream(Box::new(output.map(crate::value)));
-        Ok(Value::Null)
-    }
-}
-
-impl Single {
-    pub fn finish<T: Serialize>(self, _: &mut Context, output: T) -> Result<Value> {
-        crate::value(output)
-    }
 }
 
 #[cfg(test)]

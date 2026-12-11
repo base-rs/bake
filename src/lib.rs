@@ -18,6 +18,7 @@ mod input;
 mod input_format;
 mod input_parameter;
 mod options;
+mod outcome;
 mod outline;
 mod output;
 mod output_format;
@@ -28,16 +29,17 @@ mod stream;
 mod task;
 mod task_error;
 mod task_name;
-mod text_form;
 
 #[doc(hidden)]
 pub mod __private {
     pub use crate::choices::{ChoicesOf, HasChoices, NoChoices, with_choices};
     pub use crate::input_parameter::Input;
-    pub use crate::registry::{TASK_REGISTRATIONS, TaskRegistration};
-    pub use crate::stream::{
-        ErrorStreamResult, MessageStreamResult, ResultOf, StreamResult, ValueResult, reads_stream,
+    pub use crate::outcome::{
+        DataResult, DisplayResult, ErrorStreamResult, MessageStreamResult, Outcome, OutcomeResult,
+        ResultOf, StreamResult, ValueResult,
     };
+    pub use crate::registry::{TASK_REGISTRATIONS, TaskRegistration};
+    pub use crate::stream::reads_stream;
     pub use crate::task_error::{BakeKind, Kind, MessageKind, StdKind};
     pub use crate::task_name::TaskName;
 
@@ -45,7 +47,16 @@ pub mod __private {
     pub fn builtin(task: crate::Task) -> crate::Task {
         task.builtin()
     }
-    pub use crate::text_form::{DataText, DisplayText, TextForm, ValueText, set as set_text};
+
+    /// A task whose generated adapter returns its outcome.
+    pub fn task(
+        name: &str,
+        description: &str,
+        parameters: Vec<crate::Parameter>,
+        invoke: fn(&mut crate::Context, &crate::Arguments) -> crate::Result<Outcome>,
+    ) -> crate::Task {
+        crate::Task::generated(name, description, parameters, invoke)
+    }
     pub use linkme;
 }
 

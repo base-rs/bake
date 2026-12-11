@@ -12,20 +12,20 @@ Bake is a Cargo-compatible task runner inspired by Samuel Williams's Ruby Bake. 
 - src/parameter.rs: task parameter metadata and builders.
 - src/choices.rs: the `Choices` trait for types with a fixed set of names, which help shows, and its detection in the task adapter.
 - src/options.rs: the `Options` trait for option groups, which `#[derive(bake::Options)]` implements and `#[bake(flatten)]` adds to a task.
-- src/task.rs: task descriptor and handler interface.
+- src/task.rs: task descriptor and handler interface: a hand-written function returns a value, and a generated adapter its outcome.
 - src/task_name.rs: constant-evaluated crate and module namespace inference.
 - src/registry.rs: registration, namespace imports, command planning, and output.
 - src/process.rs: `bake::main()`, which installs `base-console`, runs the discovered tasks, and reports errors.
 - src/help.rs: the built-in `list` and `help` tasks and their data, the task list and task help text, text wrapping, and suggestions for mistyped names.
 - src/output_format.rs: supported output formats and their names.
 - src/input_parameter.rs: the internal `Input` trait, which decides how the previous result reaches a task's `#[bake(input)]` parameter: deserialized whole, or as a `bake::Stream`.
-- src/stream.rs: compile-time detection of streamed results, iterators of serializable or fallible items, for the generated adapter, and `bake::Stream`, which a task's `#[bake(input)]` parameter reads a previous result through, item by item.
-- src/text_form.rs: compile-time choice of a result's text form, its `Display` output, for the generated adapter.
+- src/outcome.rs: a task's outcome, its result as a value or a stream with the result's text form, and the generated adapter's compile-time choice of it: a stream for iterators of serializable or fallible items, and a text form for `Display` results.
+- src/stream.rs: `bake::Stream`, which a task's `#[bake(input)]` parameter reads a previous result through, item by item.
 - src/input.rs: the `input` and `input:*` tasks, which read standard input or a file into a chain.
 - src/input_format.rs: the formats the input tasks read, and their names.
 - src/output.rs: replaceable default output, text/JSON/NDJSON formatting, the `output:*` shorthand tasks, and null sink.
 - src/outline.rs: the outline of `key: value` lines that the `text` format writes for structured results without a text form.
-- src/context.rs: shared state, project root, previous result, nested calls.
+- src/context.rs: shared state, project root, the previous outcome, nested calls.
 - crates/macros/: task attribute and generated adapters; re-exported by bake.
 - [bake-releases](https://github.com/base-rs/bake-releases): release-document parsing and reusable notes/update tasks.
 - [bake-cargo](https://github.com/base-rs/bake-cargo): Cargo workspace, version, GitHub release, and publishing tasks.
