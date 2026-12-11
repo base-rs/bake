@@ -1,5 +1,9 @@
 # Releases
 
+## Unreleased
+
+- Print a structured result that has no text form, including a `bake::Value`, as an outline of `key: value` lines, `- item` lines, and indented nested values instead of pretty JSON, so the default output of tasks that return data is readable. Use `:: output:json` for JSON, as before.
+
 ## v0.24.0
 
 - Remove the leading `--json` flag: end a chain with `:: output:json` to write its result as JSON, which works for every task, including `list` and `help`. A leading `--json` now fails with that advice. Errors and diagnostics on stderr follow [`base-console`](https://github.com/base-rs/base-console): text on a terminal and newline-delimited JSON otherwise, or as `CONSOLE_OUTPUT=json` or `CONSOLE_OUTPUT=text` chooses. Requires `base-console` 0.1.2.

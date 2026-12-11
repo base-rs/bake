@@ -64,7 +64,7 @@ fn runs_project_tasks_and_formats_results() {
     assert_eq!(stdout(run(&["add", "20", "22"])), "42\n");
 
     let output = stdout(run(&["greet", "Ada", "::", "result"]));
-    assert!(output.contains("\"previous\": \"Hello, Ada.\""));
+    assert!(output.contains("previous: Hello, Ada.\n"), "{output}");
 }
 
 #[test]

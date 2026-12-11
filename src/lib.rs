@@ -15,6 +15,7 @@ mod context;
 mod error;
 mod help;
 mod options;
+mod outline;
 mod output;
 mod output_format;
 mod parameter;
