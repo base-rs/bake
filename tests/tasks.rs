@@ -718,6 +718,137 @@ fn output_task_writes_files_with_inferred_or_explicit_formats() {
 }
 
 #[test]
+fn input_tasks_read_files_in_the_format_they_name_or_infer() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let write = |name: &str, contents: &[u8]| std::fs::write(root.join(name), contents).unwrap();
+    write(
+        "plan.json",
+        b"{\"packages\": [\"bake\"], \"tag\": \"v1.0.0\"}\n",
+    );
+    write("rows.ndjson", b"{\"index\": 0}\n\n  \n{\"index\": 1}\n");
+    write("notes.txt", b"First line.\nSecond line.\n");
+    write("plan.data", b"[1, 2]");
+    let run = |arguments: &[&str]| -> Result<String> {
+        let arguments: Vec<_> = arguments
+            .iter()
+            .map(|argument| (*argument).to_owned())
+            .collect();
+        registry().run_arguments(root, &arguments)
+    };
+    let mut context = registry().context(root);
+
+    // The extension selects the format, and other files are text.
+    assert_eq!(
+        context.call("input", &["--file", "plan.json"]).unwrap(),
+        serde_json::json!({"packages": ["bake"], "tag": "v1.0.0"})
+    );
+    assert_eq!(
+        context.call("input", &["--file", "notes.txt"]).unwrap(),
+        "First line.\nSecond line.\n"
+    );
+    assert_eq!(
+        context.call("input", &["--file", "plan.data"]).unwrap(),
+        "[1, 2]"
+    );
+    assert_eq!(
+        context
+            .call("input", &["--file", "plan.data", "--format", "json"])
+            .unwrap(),
+        serde_json::json!([1, 2])
+    );
+    // NDJSON is a stream, skipping blank lines, read whole when called from Rust.
+    assert_eq!(
+        context.call("input", &["--file", "rows.ndjson"]).unwrap(),
+        serde_json::json!([{"index": 0}, {"index": 1}])
+    );
+    assert_eq!(
+        context
+            .call("input:json", &["--file", "plan.json"])
+            .unwrap()["tag"],
+        "v1.0.0"
+    );
+    assert_eq!(
+        context
+            .call("input:text", &["--file", "plan.json"])
+            .unwrap(),
+        "{\"packages\": [\"bake\"], \"tag\": \"v1.0.0\"}\n"
+    );
+
+    // The value feeds the following tasks, and a stream reaches an output task
+    // item by item.
+    assert_eq!(
+        run(&["input", "--file", "plan.json"]).unwrap(),
+        "packages:\n  - bake\ntag: v1.0.0\n"
+    );
+    assert_eq!(
+        run(&[
+            "input:ndjson",
+            "--file",
+            "rows.ndjson",
+            "::",
+            "output:ndjson"
+        ])
+        .unwrap(),
+        "{\"index\":0}\n{\"index\":1}\n"
+    );
+    assert_eq!(
+        run(&["input:ndjson", "--file", "rows.ndjson", "::", "previous"]).unwrap(),
+        "- index: 0\n- index: 1\n"
+    );
+    assert_eq!(
+        run(&["input:text", "--file", "notes.txt"]).unwrap(),
+        "First line.\nSecond line.\n"
+    );
+}
+
+#[test]
+fn input_tasks_report_the_source_and_line_that_failed() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let write = |name: &str, contents: &[u8]| std::fs::write(root.join(name), contents).unwrap();
+    write("broken.json", b"{\"tag\": ");
+    write(
+        "broken.ndjson",
+        b"{\"index\": 0}\nnot json\n{\"index\": 2}\n",
+    );
+    write("binary.ndjson", b"{\"index\": 0}\n\xff\n");
+    write("binary.txt", b"\xff");
+    let mut context = registry().context(root);
+    let error = |context: &mut Context, task: &str, file: &str| {
+        context
+            .call(task, &["--file", file])
+            .unwrap_err()
+            .to_string()
+    };
+
+    let missing = error(&mut context, "input", "missing.json");
+    assert!(missing.contains("missing.json"), "{missing}");
+    let json = error(&mut context, "input:json", "broken.json");
+    assert!(json.contains("broken.json: EOF while parsing"), "{json}");
+    let ndjson = error(&mut context, "input:ndjson", "broken.ndjson");
+    assert!(ndjson.contains("broken.ndjson:2: expected"), "{ndjson}");
+    let unreadable = error(&mut context, "input:ndjson", "binary.ndjson");
+    assert!(unreadable.contains("binary.ndjson:2: "), "{unreadable}");
+    let text = error(&mut context, "input:text", "binary.txt");
+    assert!(text.contains("binary.txt: "), "{text}");
+
+    // Items before the invalid line are written before the command fails.
+    let arguments: Vec<_> = [
+        "input:ndjson",
+        "--file",
+        "broken.ndjson",
+        "::",
+        "output:ndjson",
+    ]
+    .iter()
+    .map(|argument| (*argument).to_owned())
+    .collect();
+    let failure = registry().run_arguments(root, &arguments).unwrap_err();
+    assert!(failure.to_string().contains("broken.ndjson:2"), "{failure}");
+}
+
+#[test]
 fn null_task_suppresses_default_output() {
     assert_eq!(run(&["greet", "Sam", "::", "null"]).unwrap(), "");
     assert_eq!(run(&["values", "::", "null"]).unwrap(), "");

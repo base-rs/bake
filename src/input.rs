@@ -1,0 +1,119 @@
+// Released under the MIT License.
+// Copyright, 2026, by Samuel Williams.
+
+//! Built-in tasks that read a value into a chain, from standard input or a
+//! file, for the tasks after them: the counterparts of the output tasks.
+
+use crate::output::inferred_format;
+use crate::stream::Stream;
+use crate::{Context, Error, OutputFormat, Result, Value};
+use std::fs::File;
+use std::io::{BufRead, BufReader, Read};
+use std::path::PathBuf;
+
+/// Read a value from standard input, or from `--file PATH`, for the following
+/// task.
+///
+/// With no explicit `format`, JSON and NDJSON filename extensions select those
+/// formats. Other sources are read as text.
+#[crate::task(builtin)]
+pub fn input(
+    context: &mut Context,
+    file: Option<PathBuf>,
+    format: Option<OutputFormat>,
+) -> Result<Value> {
+    let format = format
+        .or_else(|| file.as_deref().and_then(inferred_format))
+        .unwrap_or(OutputFormat::Text);
+    read(context, file, format)
+}
+
+/// Read standard input, or `--file PATH`, as one string for the following
+/// task.
+#[crate::task(name = "input:text", builtin)]
+pub fn text(context: &mut Context, file: Option<PathBuf>) -> Result<Value> {
+    read(context, file, OutputFormat::Text)
+}
+
+/// Read one JSON value from standard input, or from `--file PATH`, for the
+/// following task.
+#[crate::task(name = "input:json", builtin)]
+pub fn json(context: &mut Context, file: Option<PathBuf>) -> Result<Value> {
+    read(context, file, OutputFormat::Json)
+}
+
+/// Read one JSON value per line from standard input, or from `--file PATH`,
+/// as a stream, so the following tasks receive each item as it is read.
+/// Blank lines are skipped.
+#[crate::task(name = "input:ndjson", builtin)]
+pub fn ndjson(context: &mut Context, file: Option<PathBuf>) -> Result<Value> {
+    read(context, file, OutputFormat::Ndjson)
+}
+
+fn read(context: &mut Context, file: Option<PathBuf>, format: OutputFormat) -> Result<Value> {
+    let (source, reader): (String, Box<dyn BufRead>) = match file {
+        Some(file) => {
+            let path = context.root().join(file);
+            let source = path.display().to_string();
+            let file =
+                File::open(&path).map_err(|error| Error::new(format!("{source}: {error}")))?;
+            (source, Box::new(BufReader::new(file)))
+        }
+        None => (
+            "standard input".to_owned(),
+            Box::new(std::io::stdin().lock()),
+        ),
+    };
+    parse(context, source, reader, format)
+}
+
+fn parse(
+    context: &mut Context,
+    source: String,
+    mut reader: Box<dyn BufRead>,
+    format: OutputFormat,
+) -> Result<Value> {
+    match format {
+        OutputFormat::Text => {
+            let mut text = String::new();
+            reader
+                .read_to_string(&mut text)
+                .map_err(|error| Error::new(format!("{source}: {error}")))?;
+            Ok(Value::String(text))
+        }
+        OutputFormat::Json => serde_json::from_reader(reader)
+            .map_err(|error| Error::new(format!("{source}: {error}"))),
+        OutputFormat::Ndjson => {
+            context.set_stream(lines(source, reader));
+            Ok(Value::Null)
+        }
+    }
+}
+
+/// Each nonblank line as a JSON value, read as the stream is; an unreadable or
+/// invalid line ends the stream with an error naming its line.
+fn lines(source: String, reader: Box<dyn BufRead>) -> Stream {
+    Box::new(reader.lines().enumerate().filter_map(move |(index, line)| {
+        let number = index + 1;
+        let parsed = line
+            .map_err(|error| Error::new(format!("{source}:{number}: {error}")))
+            .and_then(|line| {
+                if line.trim().is_empty() {
+                    return Ok(None);
+                }
+                serde_json::from_str(&line)
+                    .map(Some)
+                    .map_err(|error| Error::new(format!("{source}:{number}: {error}")))
+            });
+        parsed.transpose()
+    }))
+}
+
+pub(crate) fn builtins() -> Vec<crate::Task> {
+    vec![
+        input_task().builtin(),
+        text_task().builtin(),
+        json_task().builtin(),
+        ndjson_task().builtin(),
+    ]
+}

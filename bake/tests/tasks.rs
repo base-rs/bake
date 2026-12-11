@@ -77,6 +77,56 @@ fn reports_task_errors_and_handles_help() {
     assert!(stdout(run(&["greet", "--help"])).contains("--excited [<bool>]"));
 }
 
+/// Run the task binary with `input` on its standard input.
+fn run_with_input(arguments: &[&str], input: &str) -> Output {
+    use std::io::Write;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_bake-rust-tasks"))
+        .args(arguments)
+        .current_dir(root())
+        .env("BAKE_PROJECT_ROOT", root())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn input_tasks_read_standard_input() {
+    assert_eq!(
+        stdout(run_with_input(
+            &["input:json", "::", "output:json"],
+            "{\"tag\": \"v1.0.0\"}"
+        )),
+        "{\n  \"tag\": \"v1.0.0\"\n}\n"
+    );
+    assert_eq!(
+        stdout(run_with_input(
+            &["input:ndjson", "::", "output:ndjson"],
+            "1\n\n2\n"
+        )),
+        "1\n2\n"
+    );
+    assert_eq!(
+        stdout(run_with_input(&["input"], "plain text\n")),
+        "plain text\n"
+    );
+    let failed = run_with_input(&["input:json"], "{");
+    assert!(!failed.status.success());
+    assert!(
+        String::from_utf8_lossy(&failed.stderr).contains("standard input"),
+        "{}",
+        String::from_utf8_lossy(&failed.stderr)
+    );
+}
+
 #[test]
 fn reports_errors_and_results_as_json_on_request() {
     // `CONSOLE_OUTPUT=json` asks for JSON diagnostics, including the error.

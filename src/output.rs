@@ -54,7 +54,7 @@ fn compact_json(value: &Value) -> String {
         .unwrap_or_else(|error| unreachable!("JSON values always serialize: {error}"))
 }
 
-fn inferred_format(file: &Path) -> Option<OutputFormat> {
+pub(crate) fn inferred_format(file: &Path) -> Option<OutputFormat> {
     match file.extension()?.to_str()?.to_ascii_lowercase().as_str() {
         "json" => Some(OutputFormat::Json),
         "ndjson" => Some(OutputFormat::Ndjson),
