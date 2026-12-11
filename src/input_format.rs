@@ -1,12 +1,11 @@
 // Released under the MIT License.
 // Copyright, 2026, by Samuel Williams.
 
-use crate::{Error, Result};
-use std::fmt;
-use std::str::FromStr;
+use std::path::Path;
 
 /// The formats the input tasks read.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, crate::Choices)]
+#[bake(runtime = crate)]
 #[non_exhaustive]
 pub enum InputFormat {
     /// The whole input as one string.
@@ -20,46 +19,14 @@ pub enum InputFormat {
 }
 
 impl InputFormat {
-    /// The input format a file extension selects, as for output.
-    pub(crate) fn inferred(file: &std::path::Path) -> Option<Self> {
-        crate::output::inferred_format(file).map(|format| match format {
-            crate::OutputFormat::Json => Self::Json,
-            crate::OutputFormat::Ndjson => Self::Ndjson,
-            _ => Self::Text,
-        })
-    }
-}
-
-impl crate::Choices for InputFormat {
-    fn choices() -> &'static [&'static str] {
-        &["text", "lines", "json", "ndjson"]
-    }
-}
-
-impl FromStr for InputFormat {
-    type Err = Error;
-
-    fn from_str(value: &str) -> Result<Self> {
-        match value {
-            "text" => Ok(Self::Text),
-            "lines" => Ok(Self::Lines),
-            "json" => Ok(Self::Json),
-            "ndjson" => Ok(Self::Ndjson),
-            _ => Err(Error::new(format!(
-                "unknown input format {value:?}; use text, lines, json, or ndjson"
-            ))),
+    /// The input format a file's extension names: JSON, NDJSON, or text.
+    pub(crate) fn inferred(file: &Path) -> Option<Self> {
+        match crate::output::extension(file)?.as_str() {
+            "json" => Some(Self::Json),
+            "ndjson" => Some(Self::Ndjson),
+            "txt" | "text" => Some(Self::Text),
+            _ => None,
         }
-    }
-}
-
-impl fmt::Display for InputFormat {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::Text => "text",
-            Self::Lines => "lines",
-            Self::Json => "json",
-            Self::Ndjson => "ndjson",
-        })
     }
 }
 

@@ -54,8 +54,13 @@ fn compact_json(value: &Value) -> String {
         .unwrap_or_else(|error| unreachable!("JSON values always serialize: {error}"))
 }
 
+/// A file's extension, in lowercase, for choosing its format.
+pub(crate) fn extension(file: &Path) -> Option<String> {
+    Some(file.extension()?.to_str()?.to_ascii_lowercase())
+}
+
 pub(crate) fn inferred_format(file: &Path) -> Option<OutputFormat> {
-    match file.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+    match extension(file)?.as_str() {
         "json" => Some(OutputFormat::Json),
         "ndjson" => Some(OutputFormat::Ndjson),
         "txt" | "text" => Some(OutputFormat::Text),
@@ -213,7 +218,7 @@ mod tests {
         assert_eq!("text".parse::<OutputFormat>().unwrap(), OutputFormat::Text);
         assert_eq!(OutputFormat::Json.to_string(), "json");
         assert_eq!(OutputFormat::Ndjson.to_string(), "ndjson");
-        assert_eq!("raw".parse::<OutputFormat>().unwrap(), OutputFormat::Text);
+        assert!("raw".parse::<OutputFormat>().is_err());
         assert_eq!("json".parse::<OutputFormat>().unwrap(), OutputFormat::Json);
         assert_eq!(
             "ndjson".parse::<OutputFormat>().unwrap(),
