@@ -43,6 +43,9 @@ impl TaskOptions {
                 }
                 options.output = true;
             } else if meta.path.is_ident("text") {
+                if options.text.is_some() {
+                    return Err(meta.error("duplicate text option"));
+                }
                 options.text = Some(meta.path.span());
             } else if meta.path.is_ident("builtin") {
                 options.builtin = true;
@@ -75,7 +78,6 @@ struct Locals {
     output: Ident,
     rule: Ident,
     error: Ident,
-    text: Ident,
     name: Ident,
     resolved: Ident,
     task: Ident,
@@ -91,7 +93,6 @@ impl Locals {
             output: local("__bake_output"),
             rule: local("__bake_rule"),
             error: local("__bake_error"),
-            text: local("__bake_text"),
             name: local("__BAKE_TASK_NAME"),
             resolved: local("__bake_name"),
             task: local("__bake_task"),
@@ -248,7 +249,6 @@ fn task(
         output,
         rule,
         error,
-        text,
         name,
         task: generated_task,
         ..
@@ -261,9 +261,9 @@ fn task(
         call_arguments,
         ..
     } = parameters;
-    // An error about the result is reported where it arises: at the return
-    // type, or at `text` for its text form. The generated code that needs it
-    // is located there, keeping its locals' hygiene.
+    // An error about the result, or the task's error, is reported at the
+    // return type, and one about a text form at `text`: the generated code
+    // that needs it is located there, keeping its locals' hygiene.
     let at = |local: &Ident, span: Span| {
         let mut local = local.clone();
         local.set_span(local.span().located_at(span));
@@ -273,23 +273,17 @@ fn task(
         syn::ReturnType::Type(_, result) => result.span(),
         syn::ReturnType::Default => function.sig.span(),
     };
-    let (result, rule) = (at(output, return_type), at(rule, return_type));
-    let call = quote_spanned!(rule.span()=> #rule.outcome(#result));
-    let outcome = quote! {{
-        let #rule = (&&&&#runtime::__private::ResultOf::of(&#output)).bake_result_kind();
-        #call
-    }};
-    // A task marked `text` gives its result's `Display` output as its text
+    let (error_rule, task_error) = (at(rule, return_type), at(error, return_type));
+    let convert = quote_spanned!(error_rule.span()=> #error_rule.convert(#task_error));
+    let (result, rule) = match options.text {
+        Some(text) => (at(output, text), at(rule, text)),
+        None => (at(output, return_type), at(rule, return_type)),
+    };
+    // A task marked `text` gives its value's `Display` output as its text
     // form.
-    let (text_form, outcome) = match options.text {
-        Some(span) => {
-            let result = at(output, span);
-            (
-                quote_spanned!(span=> let #text = #runtime::__private::text_form(&#result);),
-                quote!(#runtime::__private::with_text(#outcome, #text)),
-            )
-        }
-        None => (quote!(), outcome),
+    let call = match options.text {
+        Some(_) => quote_spanned!(rule.span()=> #runtime::__private::text_outcome(#rule, #result)),
+        None => quote_spanned!(rule.span()=> #rule.outcome(#result)),
     };
     let mut task = quote! {
             #runtime::__private::task(#name, #documentation, #parameter_list, |#context, #arguments| {
@@ -298,15 +292,16 @@ fn task(
                 let #output = #task_function(#(#call_arguments),*).map_err(|#error| {
                     #[allow(unused_imports)]
                     use #runtime::__private::{MessageKind as _, SourcedKind as _};
-                    (&&#runtime::__private::Kind::of(&#error)).bake_error_kind().convert(#error)
+                    let #error_rule = (&&#runtime::__private::Kind::of(&#error)).bake_error_kind();
+                    #convert
                 })?;
-                #text_form
                 #[allow(unused_imports)]
                 use #runtime::__private::{
                     MessageStreamResult as _, OutcomeResult as _, SourcedStreamResult as _,
                     StreamResult as _, ValueResult as _,
                 };
-                #outcome
+                let #rule = (&&&&#runtime::__private::ResultOf::of(&#output)).bake_result_kind();
+                #call
             })
     };
     if options.output {

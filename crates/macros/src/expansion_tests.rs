@@ -195,7 +195,7 @@ fn output_and_previous_input_options_expand() {
     let compact: String = output.split_whitespace().collect();
     assert!(compact.contains("(&&&&::bake::__private::ResultOf::of(&__bake_output))"));
     // Only a task marked `text` has a text form.
-    assert!(!output.contains("text_form"));
+    assert!(!output.contains("text_outcome"));
     let text = expand(
         quote!(text),
         syn::parse_quote! {
@@ -204,8 +204,7 @@ fn output_and_previous_input_options_expand() {
     )
     .unwrap()
     .to_string();
-    assert!(text.contains("text_form"));
-    assert!(text.contains("with_text"));
+    assert!(text.contains("text_outcome"));
     let both = expand(
         quote!(output, text),
         syn::parse_quote! {
@@ -215,6 +214,15 @@ fn output_and_previous_input_options_expand() {
     .unwrap_err()
     .to_string();
     assert!(both.contains("cannot also be marked text"), "{both}");
+    let twice = expand(
+        quote!(text, text),
+        syn::parse_quote! {
+            fn render() -> Result<Value> { Ok(Value::Null) }
+        },
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(twice.contains("duplicate text option"), "{twice}");
     assert!(!output.contains("Parameter :: new"));
     // Whether the task reads a stream is the input type's to say.
     assert!(output.contains("READS_STREAM"));

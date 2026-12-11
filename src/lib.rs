@@ -36,7 +36,7 @@ pub mod __private {
     pub use crate::input_parameter::Input;
     pub use crate::outcome::{
         MessageStreamResult, Outcome, OutcomeResult, ResultOf, SourcedStreamResult, StreamResult,
-        ValueResult, text_form, with_text,
+        ValueResult, text_outcome,
     };
     pub use crate::registry::{TASK_REGISTRATIONS, TaskRegistration};
     pub use crate::stream::reads_stream;

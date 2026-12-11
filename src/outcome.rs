@@ -24,7 +24,8 @@
 //! 4. Anything else is a value, converted at once.
 //!
 //! Items and values must implement `Serialize`. A result has a text form only
-//! when its task is marked `#[bake::task(text)]`: its `Display` output.
+//! when its task is marked `#[bake::task(text)]`, which requires a value: its
+//! `Display` output.
 
 use crate::stream::Items;
 use crate::task_error::BoxedError;
@@ -67,20 +68,6 @@ impl Outcome {
             text: None,
         }
     }
-}
-
-/// The text form of a `#[bake::task(text)]` task's result: its `Display`
-/// output.
-pub fn text_form<T: Display>(output: &T) -> String {
-    output.to_string()
-}
-
-/// A `#[bake::task(text)]` task's outcome, with its result's text form.
-pub fn with_text(outcome: Result<Outcome>, text: String) -> Result<Outcome> {
-    outcome.map(|outcome| Outcome {
-        text: Some(text),
-        ..outcome
-    })
 }
 
 pub struct ResultOf<T>(PhantomData<T>);
@@ -196,12 +183,49 @@ impl Single {
     }
 }
 
+/// The rules whose results can have a text form: only a value's.
+#[diagnostic::on_unimplemented(
+    message = "a task marked `text` must return a value, not a stream",
+    label = "a stream has no text form"
+)]
+pub trait TextRule {}
+
+impl TextRule for Single {}
+
+/// A `#[bake::task(text)]` task's outcome: its value, with its `Display`
+/// output as its text form.
+pub fn text_outcome<T: Serialize + Display>(_: impl TextRule, output: T) -> Result<Outcome> {
+    let text = output.to_string();
+    Ok(Outcome {
+        text: Some(text),
+        ..Outcome::value(crate::value(output)?)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// A result that cannot be converted to a value.
     struct Broken;
+
+    /// A result with a text form.
+    struct Shown<T>(T);
+
+    impl<T> Display for Shown<T> {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("shown")
+        }
+    }
+
+    impl<T: Serialize> Serialize for Shown<T> {
+        fn serialize<S: serde::Serializer>(
+            &self,
+            serializer: S,
+        ) -> std::result::Result<S::Ok, S::Error> {
+            self.0.serialize(serializer)
+        }
+    }
 
     impl Serialize for Broken {
         fn serialize<S: serde::Serializer>(&self, _: S) -> std::result::Result<S::Ok, S::Error> {
@@ -255,9 +279,8 @@ mod tests {
 
     #[test]
     fn text_tasks_add_their_text_form() {
-        let text = text_form(&3.5);
-        let outcome = with_text(outcome!(3.5), text).unwrap();
+        let outcome = text_outcome(Single, 3.5).unwrap();
         assert_eq!(outcome.text.as_deref(), Some("3.5"));
-        assert!(with_text(outcome!(Broken), String::new()).is_err());
+        assert!(text_outcome(Single, Shown(Broken)).is_err());
     }
 }

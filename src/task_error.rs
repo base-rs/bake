@@ -1,7 +1,8 @@
 // Released under the MIT License.
 // Copyright, 2026, by Samuel Williams.
 
-//! Converts an error, a task function's or a streamed item's, into [`Error`].
+//! Converts a task function's error into [`Error`], by the same rules as a
+//! fallible stream's item errors (see `outcome`).
 //!
 //! The adapter calls `(&&Kind::of(&error)).bake_error_kind().convert(error)`.
 //! Method lookup tries each trait at a different reference depth, so the more
