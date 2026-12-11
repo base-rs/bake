@@ -6,7 +6,8 @@ use std::fmt;
 use std::str::FromStr;
 
 /// Built-in result encodings accepted by the default `output` task.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[non_exhaustive]
 pub enum OutputFormat {
     /// A result's text form: plain text for strings, and an outline of
     /// `key: value` lines for structured values without one. Named

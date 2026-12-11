@@ -853,6 +853,33 @@ fn input_tasks_read_files_in_the_format_they_name_or_infer() {
             .unwrap(),
         serde_json::json!([1, 2])
     );
+    // Every input format can be chosen, including lines.
+    assert_eq!(
+        context
+            .call("input", &["--file", "notes.txt", "--format", "lines"])
+            .unwrap(),
+        serde_json::json!(["First line.", "Second line."])
+    );
+    // An explicit format wins over the extension.
+    assert_eq!(
+        context
+            .call("input", &["--file", "rows.ndjson", "--format", "lines"])
+            .unwrap(),
+        serde_json::json!(["{\"index\": 0}", "", "  ", "{\"index\": 1}"])
+    );
+    assert!(
+        run(&["input", "--help"])
+            .unwrap()
+            .contains("--format <text|lines|json|ndjson>")
+    );
+    // `raw` is a former name of an output format, not an input format.
+    assert!(
+        context
+            .call("input", &["--format", "raw"])
+            .unwrap_err()
+            .to_string()
+            .contains("unknown input format \"raw\"")
+    );
     // NDJSON is a stream, skipping blank lines, read whole when called from Rust.
     assert_eq!(
         context.call("input", &["--file", "rows.ndjson"]).unwrap(),
