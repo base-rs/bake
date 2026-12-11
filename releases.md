@@ -1,5 +1,9 @@
 # Releases
 
+## Unreleased
+
+- Show the task that produces a stream on the diagnostics it emits while producing its items, which showed the task reading them, such as `output`.
+
 ## v0.28.0
 
 - Stop accepting `output --format raw`, the former name of `text`; use `text`. `OutputFormat` and `InputFormat` now come from `#[derive(bake::Choices)]`, so an unknown format reports `unknown value "..."; use ...`, as for other choices.
