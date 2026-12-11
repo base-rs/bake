@@ -266,6 +266,45 @@ struct Row {
     name: String,
 }
 
+#[derive(serde::Deserialize, serde::Serialize)]
+struct Event {
+    level: String,
+    message: String,
+}
+
+/// Keep a stream's error events, reading it item by item and passing on its
+/// errors.
+#[bake::task]
+fn errors(
+    #[bake(input)] events: bake::Stream<Event>,
+) -> Result<impl Iterator<Item = Result<Event>>> {
+    Ok(events.filter(|event| event.as_ref().map_or(true, |event| event.level == "error")))
+}
+
+/// The first `count` items of a stream, without reading the rest.
+#[bake::task]
+fn first(#[bake(input)] items: bake::Stream, count: usize) -> Result<Vec<Value>> {
+    items.take(count).collect()
+}
+
+/// Count without end: a stream that can only be read lazily.
+#[bake::task]
+fn naturals() -> Result<impl Iterator<Item = u64>> {
+    Ok(0..)
+}
+
+/// Stream `count` numbers, failing at `failing`.
+#[bake::task]
+fn fallible(count: u64, failing: u64) -> Result<impl Iterator<Item = Result<u64>>> {
+    Ok((0..count).map(move |number| {
+        if number == failing {
+            Err(Error::new(format!("number {number} failed")))
+        } else {
+            Ok(number)
+        }
+    }))
+}
+
 /// Stream rows, counting how many were read.
 #[bake::task]
 fn rows(count: usize) -> Result<impl Iterator<Item = Row>> {
@@ -342,6 +381,10 @@ fn registry() -> Registry {
         count_task(),
         full_task(),
         collect_target_task(),
+        errors_task(),
+        first_task(),
+        naturals_task(),
+        fallible_task(),
     ] {
         registry.register(task).unwrap();
     }
@@ -846,6 +889,141 @@ fn input_tasks_report_the_source_and_line_that_failed() {
     .collect();
     let failure = registry().run_arguments(root, &arguments).unwrap_err();
     assert!(failure.to_string().contains("broken.ndjson:2"), "{failure}");
+}
+
+#[test]
+fn tasks_read_streams_item_by_item() {
+    // Only the items read are produced, so an endless stream works.
+    assert_eq!(
+        data(&["naturals", "::", "first", "3"]),
+        serde_json::json!([0, 1, 2])
+    );
+    // An array is read as its elements, and null, as at the start of a
+    // chain, as none.
+    assert_eq!(
+        data(&["values", "::", "first", "2"]),
+        serde_json::json!([3, 5])
+    );
+    assert_eq!(data(&["first", "2"]), serde_json::json!([]));
+    let single = run(&["greet", "Sam", "::", "first", "1"]).unwrap_err();
+    assert!(
+        single
+            .to_string()
+            .contains("first: expected a stream or an array as input, not a single value"),
+        "{single}"
+    );
+    // A task called from Rust reads the previous result the same way.
+    let mut context = registry().context(".");
+    context.call("values", &[]).unwrap();
+    assert_eq!(
+        context.call("first", &["1"]).unwrap(),
+        serde_json::json!([3])
+    );
+}
+
+#[test]
+fn typed_streams_filter_items_and_pass_on_errors() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let write = |name: &str, contents: &str| std::fs::write(root.join(name), contents).unwrap();
+    write(
+        "events.ndjson",
+        "{\"level\": \"info\", \"message\": \"started\"}\n\
+         {\"level\": \"error\", \"message\": \"disk full\"}\n\
+         {\"level\": \"error\", \"message\": \"timed out\"}\n",
+    );
+    write(
+        "partial.ndjson",
+        "{\"level\": \"error\", \"message\": \"disk full\"}\n{\"level\": \"error\"}\n",
+    );
+    write(
+        "broken.ndjson",
+        "{\"level\": \"error\", \"message\": \"disk full\"}\nnot json\n",
+    );
+    let run = |file: &str| -> Result<String> {
+        let arguments: Vec<_> = [
+            "input:ndjson",
+            "--file",
+            file,
+            "::",
+            "errors",
+            "::",
+            "output:ndjson",
+        ]
+        .iter()
+        .map(|argument| (*argument).to_owned())
+        .collect();
+        registry().run_arguments(root, &arguments)
+    };
+
+    assert_eq!(
+        run("events.ndjson").unwrap(),
+        "{\"level\":\"error\",\"message\":\"disk full\"}\n\
+         {\"level\":\"error\",\"message\":\"timed out\"}\n"
+    );
+    // An item that does not fit the type names the task and the item.
+    let mismatch = run("partial.ndjson").unwrap_err().to_string();
+    assert!(
+        mismatch.contains("errors: item 2: missing field `message`"),
+        "{mismatch}"
+    );
+    // An error from the stream read passes through the filter.
+    let unreadable = run("broken.ndjson").unwrap_err().to_string();
+    assert!(unreadable.contains("broken.ndjson:2"), "{unreadable}");
+}
+
+#[test]
+fn fallible_streams_fail_at_their_first_error() {
+    assert_eq!(data(&["fallible", "3", "9"]), serde_json::json!([0, 1, 2]));
+    for arguments in [
+        &["fallible", "3", "1"][..],
+        &["fallible", "3", "1", "::", "output:ndjson"],
+        &["fallible", "3", "1", "::", "first", "3"],
+    ] {
+        let error = run(arguments).unwrap_err().to_string();
+        assert!(error.contains("number 1 failed"), "{arguments:?}: {error}");
+    }
+    let mut context = registry().context(".");
+    assert!(
+        context
+            .call("fallible", &["3", "1"])
+            .unwrap_err()
+            .to_string()
+            .contains("number 1 failed")
+    );
+}
+
+#[test]
+fn input_lines_reads_one_string_item_per_line() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    std::fs::write(root.join("notes.txt"), "one\r\ntwo\n\nfour").unwrap();
+    std::fs::write(root.join("binary.txt"), b"one\n\xff\n").unwrap();
+    let mut context = registry().context(root);
+    assert_eq!(
+        context
+            .call("input:lines", &["--file", "notes.txt"])
+            .unwrap(),
+        serde_json::json!(["one", "two", "", "four"])
+    );
+    let arguments: Vec<_> = ["input:lines", "--file", "notes.txt", "::", "first", "2"]
+        .iter()
+        .map(|argument| (*argument).to_owned())
+        .collect();
+    assert_eq!(
+        registry().run_arguments(root, &arguments).unwrap(),
+        "- one\n- two\n"
+    );
+    let error = context
+        .call("input:lines", &["--file", "binary.txt"])
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("binary.txt:2: "), "{error}");
+    let missing = context
+        .call("input:lines", &["--file", "missing.txt"])
+        .unwrap_err()
+        .to_string();
+    assert!(missing.contains("missing.txt"), "{missing}");
 }
 
 #[test]

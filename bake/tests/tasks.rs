@@ -118,6 +118,10 @@ fn input_tasks_read_standard_input() {
         stdout(run_with_input(&["input"], "plain text\n")),
         "plain text\n"
     );
+    assert_eq!(
+        stdout(run_with_input(&["input:lines"], "one\ntwo\n")),
+        "one\ntwo\n"
+    );
     let failed = run_with_input(&["input:json"], "{");
     assert!(!failed.status.success());
     assert!(

@@ -5,7 +5,7 @@
 //! file, for the tasks after them: the counterparts of the output tasks.
 
 use crate::output::inferred_format;
-use crate::stream::Stream;
+use crate::stream::Items;
 use crate::{Context, Error, OutputFormat, Result, Value};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
@@ -42,6 +42,20 @@ pub fn json(context: &mut Context, file: Option<PathBuf>) -> Result<Value> {
     read(context, file, OutputFormat::Json)
 }
 
+/// Read standard input, or `--file PATH`, as a stream of one string per line,
+/// without its line ending, for the following tasks.
+#[crate::task(name = "input:lines", builtin)]
+pub fn lines(context: &mut Context, file: Option<PathBuf>) -> Result<Value> {
+    let (source, reader) = open(context, file)?;
+    context.set_stream(Box::new(reader.lines().enumerate().map(
+        move |(index, line)| {
+            line.map(Value::String)
+                .map_err(|error| Error::new(format!("{source}:{}: {error}", index + 1)))
+        },
+    )));
+    Ok(Value::Null)
+}
+
 /// Read one JSON value per line from standard input, or from `--file PATH`,
 /// as a stream, so the following tasks receive each item as it is read.
 /// Blank lines are skipped.
@@ -51,7 +65,13 @@ pub fn ndjson(context: &mut Context, file: Option<PathBuf>) -> Result<Value> {
 }
 
 fn read(context: &mut Context, file: Option<PathBuf>, format: OutputFormat) -> Result<Value> {
-    let (source, reader): (String, Box<dyn BufRead>) = match file {
+    let (source, reader) = open(context, file)?;
+    parse(context, source, reader, format)
+}
+
+/// Standard input, or the file, with the name errors give it.
+fn open(context: &Context, file: Option<PathBuf>) -> Result<(String, Box<dyn BufRead>)> {
+    Ok(match file {
         Some(file) => {
             let path = context.root().join(file);
             let source = path.display().to_string();
@@ -63,8 +83,7 @@ fn read(context: &mut Context, file: Option<PathBuf>, format: OutputFormat) -> R
             "standard input".to_owned(),
             Box::new(std::io::stdin().lock()),
         ),
-    };
-    parse(context, source, reader, format)
+    })
 }
 
 fn parse(
@@ -84,7 +103,7 @@ fn parse(
         OutputFormat::Json => serde_json::from_reader(reader)
             .map_err(|error| Error::new(format!("{source}: {error}"))),
         OutputFormat::Ndjson => {
-            context.set_stream(lines(source, reader));
+            context.set_stream(json_lines(source, reader));
             Ok(Value::Null)
         }
     }
@@ -92,7 +111,7 @@ fn parse(
 
 /// Each nonblank line as a JSON value, read as the stream is; an unreadable or
 /// invalid line ends the stream with an error naming its line.
-fn lines(source: String, reader: Box<dyn BufRead>) -> Stream {
+fn json_lines(source: String, reader: Box<dyn BufRead>) -> Items {
     Box::new(reader.lines().enumerate().filter_map(move |(index, line)| {
         let number = index + 1;
         let parsed = line
@@ -113,6 +132,7 @@ pub(crate) fn builtins() -> Vec<crate::Task> {
     vec![
         input_task().builtin(),
         text_task().builtin(),
+        lines_task().builtin(),
         json_task().builtin(),
         ndjson_task().builtin(),
     ]

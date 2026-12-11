@@ -2,7 +2,7 @@
 // Copyright, 2026, by Samuel Williams.
 
 use crate::outline::outline;
-use crate::stream::Stream;
+use crate::stream::Items;
 use crate::{Context, Error, OutputFormat, Result, Value};
 use std::fs;
 use std::io::Write;
@@ -145,7 +145,7 @@ fn write(
 /// for `json`, one array, element by element.
 fn write_stream(
     context: &mut Context,
-    stream: Stream,
+    stream: Items,
     file: Option<PathBuf>,
     format: OutputFormat,
 ) -> Result<()> {
@@ -165,7 +165,7 @@ fn write_stream(
 }
 
 fn emit(
-    stream: Stream,
+    stream: Items,
     format: OutputFormat,
     write: &mut dyn FnMut(&str) -> Result<()>,
 ) -> Result<()> {
@@ -288,7 +288,7 @@ mod tests {
         assert!(output(&mut context, Value::Null, Some(destination), None).is_err());
     }
 
-    fn items(values: Vec<Result<Value>>) -> Stream {
+    fn items(values: Vec<Result<Value>>) -> Items {
         Box::new(values.into_iter())
     }
 

@@ -3,7 +3,7 @@
 
 use crate::error::Kind;
 use crate::registry::{Invocation, Plan};
-use crate::stream::Stream;
+use crate::stream::Items;
 use crate::{Error, Registry, Result, Value};
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
@@ -33,9 +33,9 @@ pub struct Context {
     /// The first error writing to `writer` from `write_output`.
     write_error: Option<Error>,
     /// The previous result's items, when it is a stream not yet read.
-    stream: Option<Stream>,
+    stream: Option<Items>,
     /// The stream the running task's adapter recorded, and its call depth.
-    pending_stream: Option<(usize, Stream)>,
+    pending_stream: Option<(usize, Items)>,
 }
 
 impl Context {
@@ -107,10 +107,10 @@ impl Context {
         }
         Ok(std::mem::take(&mut self.terminal_output))
     }
-    pub(crate) fn set_stream(&mut self, stream: Stream) {
+    pub(crate) fn set_stream(&mut self, stream: Items) {
         self.pending_stream = Some((self.depth, stream));
     }
-    pub(crate) fn take_stream(&mut self) -> Option<Stream> {
+    pub(crate) fn take_stream(&mut self) -> Option<Items> {
         self.stream.take()
     }
     /// Read a stream left by the previous task into its result.
@@ -181,8 +181,9 @@ impl Context {
             .get(&invocation.name)
             .ok_or_else(|| Error::new(format!("unknown task {:?}", invocation.name)))?;
         let (handler, handles_output) = (task.invoke, task.produces_output());
-        // Output tasks write a stream item by item; other tasks receive it read.
-        if !handles_output {
+        // Output tasks write a stream item by item, and tasks that read a
+        // stream receive it unread; other tasks receive it read.
+        if !handles_output && !task.reads_stream {
             self.collect_stream()?;
         }
         self.depth += 1;
@@ -228,7 +229,7 @@ mod tests {
         Ok(Value::Null)
     }
 
-    fn failing_stream() -> Stream {
+    fn failing_stream() -> Items {
         Box::new(std::iter::once(Err(Error::new("bad item"))))
     }
 

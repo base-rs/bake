@@ -10,6 +10,7 @@ pub struct Task {
     pub(crate) parameters: Vec<Parameter>,
     pub(crate) invoke: fn(&mut Context, &Arguments) -> Result<Value>,
     pub(crate) handles_output: bool,
+    pub(crate) reads_stream: bool,
     pub(crate) builtin: bool,
 }
 
@@ -26,6 +27,7 @@ impl Task {
             parameters,
             invoke,
             handles_output: false,
+            reads_stream: false,
             builtin: false,
         }
     }
@@ -33,6 +35,14 @@ impl Task {
     /// Mark a task as responsible for its own user-facing output.
     pub fn handles_output(mut self) -> Self {
         self.handles_output = true;
+        self
+    }
+
+    /// Mark a task as reading the previous result as a stream, so a streamed
+    /// result reaches it unread instead of collected into an array. Tasks with
+    /// a `#[bake(input)]` [`Stream`](crate::Stream) parameter are marked.
+    pub fn reads_stream(mut self) -> Self {
+        self.reads_stream = true;
         self
     }
 

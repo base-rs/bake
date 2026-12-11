@@ -225,6 +225,7 @@ fn expand(
     let task_function = format_ident!("__bake_function", span = proc_macro2::Span::mixed_site());
     let mut has_context = false;
     let mut has_input = false;
+    let mut reads_stream = false;
     let mut has_positional_variadic = false;
     for input in &mut function.sig.inputs {
         let FnArg::Typed(argument) = input else {
@@ -250,12 +251,15 @@ fn expand(
         let settings = options(&mut argument.attrs)?;
         let parameter_type = argument.ty.as_ref();
         if settings.input {
-            let is_value = matches!(parameter_type, Type::Path(path)
-                if path.path.segments.last().is_some_and(|segment| {
-                    segment.ident == "Value" && matches!(segment.arguments, syn::PathArguments::None)
-                })
-            );
-            if !is_value
+            let last_segment = match parameter_type {
+                Type::Path(path) => path.path.segments.last(),
+                _ => None,
+            };
+            let is_value = last_segment.is_some_and(|segment| {
+                segment.ident == "Value" && matches!(segment.arguments, syn::PathArguments::None)
+            });
+            let is_stream = last_segment.is_some_and(|segment| segment.ident == "Stream");
+            if !(is_value || is_stream)
                 || has_input
                 || settings.default.is_some()
                 || settings.named
@@ -266,13 +270,21 @@ fn expand(
             {
                 return Err(syn::Error::new_spanned(
                     argument,
-                    "use one #[bake(input)] owned bake::Value parameter without other options",
+                    "use one #[bake(input)] owned bake::Value or bake::Stream parameter without other options",
                 ));
             }
             has_input = true;
-            bindings.push(
-                quote!(let #identifier: #parameter_type = #invocation_context.previous().clone();),
-            );
+            if is_stream {
+                reads_stream = true;
+                bindings.push(quote!(
+                    let #identifier: #parameter_type =
+                        #runtime::__private::stream_input(#invocation_context, #resolved_name)?;
+                ));
+            } else {
+                bindings.push(
+                    quote!(let #identifier: #parameter_type = #invocation_context.previous().clone();),
+                );
+            }
             call_arguments.push(quote!(#identifier));
             continue;
         }
@@ -336,14 +348,19 @@ fn expand(
                 };
                 #runtime::__private::set_text(#invocation_context, text);
                 #[allow(unused_imports)]
-                use #runtime::__private::{StreamResult as _, ValueResult as _};
-                (&&#runtime::__private::ResultOf::of(&output))
+                use #runtime::__private::{FallibleStreamResult as _, StreamResult as _, ValueResult as _};
+                (&&&#runtime::__private::ResultOf::of(&output))
                     .bake_result_kind()
                     .finish(#invocation_context, output)
             })
     };
     let task = if handles_output {
         quote!(#task.handles_output())
+    } else {
+        task
+    };
+    let task = if reads_stream {
+        quote!(#task.reads_stream())
     } else {
         task
     };
