@@ -41,7 +41,7 @@ pub trait StdKind {
     }
 }
 
-impl<E: std::error::Error + Send + Sync + 'static> StdKind for &Kind<E> {}
+impl<E: Into<Box<dyn std::error::Error + Send + Sync + 'static>>> StdKind for &Kind<E> {}
 
 pub trait MessageKind {
     fn bake_error_kind(&self) -> Message {
@@ -58,8 +58,11 @@ impl Bake {
 }
 
 impl Std {
-    pub fn convert(self, error: impl std::error::Error + Send + Sync + 'static) -> Error {
-        Error::from_error(error)
+    pub fn convert(
+        self,
+        error: impl Into<Box<dyn std::error::Error + Send + Sync + 'static>>,
+    ) -> Error {
+        Error::from_boxed(error.into())
     }
 }
 
@@ -101,5 +104,18 @@ mod tests {
         let error = convert!("plain message");
         assert_eq!(error.to_string(), "plain message");
         assert!(std::error::Error::source(&error).is_none());
+        // A value that cannot be boxed as a `Send` error keeps its message.
+        let error = convert!(std::rc::Rc::<str>::from("not sendable"));
+        assert_eq!(error.to_string(), "not sendable");
+    }
+
+    #[test]
+    fn boxed_errors_keep_their_sources() {
+        let inner = std::io::Error::other("denied");
+        let boxed: Box<dyn std::error::Error + Send + Sync> =
+            Box::new(std::io::Error::other(Error::with_source("reading", inner)));
+        let error = convert!(boxed);
+        assert_eq!(error.to_string(), "reading: denied");
+        assert!(std::error::Error::source(&error).is_some());
     }
 }
