@@ -246,6 +246,16 @@ Prepare a release with `cargo bake cargo:release:patch` (or `minor`, `major`, or
 
 See [releases.md](releases.md) for the full release history.
 
+### v0.26.0
+
+- Add the built-in `input`, `input:text`, `input:json`, and `input:ndjson` tasks, the counterparts of the output tasks: they read standard input, or `--file PATH`, as text, one JSON value, or a stream of one JSON value per line, and pass it to the following task, so saved results can be read back and data piped into a chain.
+- Let a task read the previous result item by item with a `#[bake(input)] items: bake::Stream<T>` parameter, which deserializes each item into `T`, `bake::Value` by default, as it is read, so a chain of tasks processes a stream with flat memory. A stream reaches such a task unread, an array as its elements, and `null` as no items.
+- Let a task stream fallible items by returning an iterator of `bake::Result` items: each `Ok` value is an item, and an `Err` fails the command when it is read. An item's error, including one from reading `input:ndjson`, is now reported against the task that produced the stream, rather than the task that read it.
+- Add the built-in `input:lines` task, which reads standard input, or `--file PATH`, as a stream of one string per line.
+- Let tasks read a stream item by item with bake::Stream, stream fallible items, and add input:lines. ([#74](https://github.com/base-rs/bake/pull/74))
+- Add input tasks that read standard input or a file into a chain. ([#73](https://github.com/base-rs/bake/pull/73))
+- Update the task tooling to bake 0.25, bake-cargo 0.13.1, and base-project 0.1.16. ([#72](https://github.com/base-rs/bake/pull/72))
+
 ### v0.25.0
 
 - Say that text output writes a streamed string item as it is, which may span several lines, and that `output:ndjson` is the format with exactly one line per item.
@@ -269,14 +279,6 @@ See [releases.md](releases.md) for the full release history.
 - Rename the default output format from `raw` to `text`, including the Rust variant: `OutputFormat::Raw` is now `OutputFormat::Text`, which breaks code that names it. `--format raw` is still accepted.
 - Add `bake::main()`, so a task binary's `main` is `fn main() -> ExitCode { bake::main() }`. It discovers the linked tasks, runs the command line, and reports any error through [`base-console`](https://github.com/base-rs/base-console): terminal text when stderr is a terminal, and newline-delimited JSON otherwise, with each cause listed once. `RUST_LOG` selects diagnostics, defaulting to `info`, but never hides the error that fails the command. Each task runs in a `tracing` span named `task`, so diagnostics show which task emitted them. `Registry::run()` still returns errors to callers that report them themselves.
 - Print a `bake::Error` the same way with `Debug` as with `Display`, so a task binary whose `main` returns `bake::Result` reports `Error: greet: missing argument "name"` rather than `Error: Error { message: "greet: missing argument \"name\"" }`.
-
-### v0.23.0
-
-- Reformat task help: the task's documentation comes first, then a usage line, then positional arguments and named options in separate aligned sections, such as `--repeat <usize>    [default: 1]`. Each entry notes only what differs from the usual case for its kind, and empty sections are omitted. Lines longer than 100 columns wrap, keeping the documentation's own line breaks, lists, and code blocks.
-- Align `--list` to the longest task name and show the first paragraph of each task's documentation, wrapped, instead of its first line.
-- Accept `--help` and `-h` anywhere among a task's arguments, including in a chain or after an invalid argument, and `-h` on its own for the task list. A positional `-h` now needs `--` before it, and a named option can no longer be called `help`: the task attribute rejects it, and so does registering a task built by hand. A positional parameter called `help` still works.
-- Suggest the closest task or argument name when one is unknown, such as `did you mean "test:coverage"?`, and otherwise point to `--list` or the task's `--help`.
-- Let a task parameter share its task function's name, which failed to compile with `expected function` (E0618) because the generated adapter's local variable hid the function. The task library guidelines now recommend naming parameters and option groups for what they hold instead.
 
 <!-- bake-readme:releases:end -->
 
