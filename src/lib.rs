@@ -52,8 +52,6 @@ pub use error::{Error, Result};
 pub use input_format::InputFormat;
 pub use options::Options;
 pub use output_format::OutputFormat;
-/// Compatibility name for [`OutputFormat`].
-pub use output_format::OutputFormat as Format;
 pub use parameter::Parameter;
 pub use process::main;
 pub use registry::Registry;

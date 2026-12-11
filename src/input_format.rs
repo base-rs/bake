@@ -6,7 +6,8 @@ use std::fmt;
 use std::str::FromStr;
 
 /// The formats the input tasks read.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[non_exhaustive]
 pub enum InputFormat {
     /// The whole input as one string.
     Text,
@@ -16,6 +17,17 @@ pub enum InputFormat {
     Json,
     /// A stream of one JSON value per line, skipping blank lines.
     Ndjson,
+}
+
+impl InputFormat {
+    /// The input format a file extension selects, as for output.
+    pub(crate) fn inferred(file: &std::path::Path) -> Option<Self> {
+        crate::output::inferred_format(file).map(|format| match format {
+            crate::OutputFormat::Json => Self::Json,
+            crate::OutputFormat::Ndjson => Self::Ndjson,
+            _ => Self::Text,
+        })
+    }
 }
 
 impl crate::Choices for InputFormat {

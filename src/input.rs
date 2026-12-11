@@ -4,9 +4,8 @@
 //! Built-in tasks that read a value into a chain, from standard input or a
 //! file, for the tasks after them: the counterparts of the output tasks.
 
-use crate::output::inferred_format;
 use crate::stream::Items;
-use crate::{Context, Error, InputFormat, OutputFormat, Result, Value};
+use crate::{Context, Error, InputFormat, Result, Value};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
@@ -22,17 +21,8 @@ pub fn input(
     file: Option<PathBuf>,
     format: Option<InputFormat>,
 ) -> Result<Value> {
-    // A file's extension names a format as it does for the output tasks.
     let format = format
-        .or_else(|| {
-            file.as_deref()
-                .and_then(inferred_format)
-                .map(|format| match format {
-                    OutputFormat::Text => InputFormat::Text,
-                    OutputFormat::Json => InputFormat::Json,
-                    OutputFormat::Ndjson => InputFormat::Ndjson,
-                })
-        })
+        .or_else(|| file.as_deref().and_then(InputFormat::inferred))
         .unwrap_or(InputFormat::Text);
     read(context, file, format)
 }
