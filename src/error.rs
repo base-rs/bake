@@ -171,34 +171,48 @@ impl Error {
         }
     }
 
-    /// What this error says beyond its cause.
-    fn message(&self) -> String {
-        match &self.repr {
-            Repr::Message { message, .. } => message.clone(),
-            Repr::Error(error) => own_message(error.as_ref()),
-        }
-    }
-
     /// This error's message followed by each cause's, once each: a message
     /// that is empty, or that the text so far already ends with, is left out.
+    ///
+    /// Many errors show their cause after their own message and `": "`, as
+    /// `io::Error::other` and `anyhow` do, or show only their cause, as a
+    /// transparent wrapper does; for those, only what they add is their
+    /// message, so each cause is shown once, by itself. Each error is shown
+    /// with `to_string` at most once.
     fn messages(&self) -> Vec<String> {
+        let mut links: Vec<&(dyn std::error::Error + 'static)> = vec![self];
+        let mut cause = std::error::Error::source(self);
+        while let Some(error) = cause {
+            links.push(error);
+            cause = error.source();
+        }
+        let mut shown: Vec<Option<String>> = vec![None; links.len()];
+        let mut show = |index: usize| -> Option<String> {
+            let link = links.get(index)?;
+            Some(shown[index].get_or_insert_with(|| link.to_string()).clone())
+        };
         let mut messages = Vec::new();
         let mut text = String::new();
-        let mut add = |message: String| {
-            if message.is_empty() || ends_with_word(&text, &message) {
-                return;
+        for (index, link) in links.iter().enumerate() {
+            let message = match link.downcast_ref::<Self>() {
+                Some(Self {
+                    repr: Repr::Message { message, .. },
+                    ..
+                }) => message.clone(),
+                Some(Self {
+                    repr: Repr::Error(error),
+                    ..
+                }) => without_cause(error.to_string(), show(index + 1)),
+                None => without_cause(show(index).unwrap_or_default(), show(index + 1)),
+            };
+            if message.is_empty() || ends_with_message(&text, &message) {
+                continue;
             }
             if !text.is_empty() {
                 text.push_str(": ");
             }
             text.push_str(&message);
             messages.push(message);
-        };
-        add(self.message());
-        let mut cause = std::error::Error::source(self);
-        while let Some(error) = cause {
-            add(own_message(error));
-            cause = error.source();
         }
         if messages.is_empty() {
             messages.push(String::new());
@@ -249,16 +263,10 @@ impl std::error::Error for Chain {
     }
 }
 
-/// What `error` says beyond its cause. Many errors show their cause after
-/// their own message and `": "`, as `io::Error::other` and `anyhow` do, or show
-/// only their cause, as a transparent wrapper does; that part is left out, so
-/// the cause is shown once, by itself.
-fn own_message(error: &(dyn std::error::Error + 'static)) -> String {
-    if let Some(error) = error.downcast_ref::<Error>() {
-        return error.message();
-    }
-    let message = error.to_string();
-    let Some(cause) = error.source().map(ToString::to_string) else {
+/// `message` without `cause` shown at its end after `": "`, or nothing when
+/// it shows only its cause.
+fn without_cause(message: String, cause: Option<String>) -> String {
+    let Some(cause) = cause else {
         return message;
     };
     if message == cause {
@@ -273,14 +281,14 @@ fn own_message(error: &(dyn std::error::Error + 'static)) -> String {
     }
 }
 
-/// Whether `text` ends with `message` as a whole word: `build failed` ends
-/// with `failed`, and `std_outer` does not end with `outer`.
-fn ends_with_word(text: &str, message: &str) -> bool {
+/// Whether `text` already ends with `message`, unless that would split a word
+/// written in ASCII: `build failed` ends with `failed`, `設定ファイルが見つかりません`
+/// with `見つかりません`, and `open file.txt` with `.txt`, but `std_outer` does
+/// not end with `outer`.
+fn ends_with_message(text: &str, message: &str) -> bool {
+    let word = |character: char| character.is_ascii_alphanumeric() || character == '_';
     text.strip_suffix(message).is_some_and(|before| {
-        before
-            .chars()
-            .next_back()
-            .is_none_or(|character| !character.is_alphanumeric() && character != '_')
+        !(before.chars().next_back().is_some_and(word) && message.chars().next().is_some_and(word))
     })
 }
 
@@ -411,6 +419,15 @@ mod tests {
         // A message that ends like its cause, but not at a separator, is kept.
         let named = Error::with_source("std_outer", std::io::Error::other("outer"));
         assert_eq!(named.to_string(), "std_outer: outer");
+        // Words written without spaces, and a cause that starts with
+        // punctuation, still count as shown.
+        let japanese = Error::with_source(
+            "設定ファイルが見つかりません",
+            std::io::Error::other("見つかりません"),
+        );
+        assert_eq!(japanese.to_string(), "設定ファイルが見つかりません");
+        let extension = Error::with_source("open file.txt", std::io::Error::other(".txt"));
+        assert_eq!(extension.to_string(), "open file.txt");
     }
 
     #[test]
