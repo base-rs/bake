@@ -140,8 +140,9 @@ fn write(
     Ok(input)
 }
 
-/// Write a stream's items as they are read: one line each for `text` and
-/// `ndjson`, and one array, element by element, for `json`.
+/// Write a stream's items as they are read: for `text`, a string as it is and
+/// anything else as one line of JSON; for `ndjson`, one line of JSON each; and
+/// for `json`, one array, element by element.
 fn write_stream(
     context: &mut Context,
     stream: Stream,
