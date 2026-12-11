@@ -82,7 +82,8 @@ fn open(context: &Context, file: Option<PathBuf>) -> Result<(String, Box<dyn Buf
         None => (
             "standard input".to_owned(),
             // Read without holding the lock, which is not reentrant, so a
-            // task reading this stream can still read standard input.
+            // task reading this stream can still read standard input without
+            // deadlocking; the two then share it by buffer, not by line.
             Box::new(BufReader::new(std::io::stdin())),
         ),
     })

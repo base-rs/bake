@@ -122,9 +122,6 @@ impl Error {
         self
     }
 
-    /// This error as `bake::main()` reports it. When the error's own message
-    /// is just its task's name, the task is reported as a field and the chain
-    /// starts at its cause.
     /// This error reported against `task`, which produced the stream it was
     /// read from, unless it already belongs to a task. An `owned` error is
     /// passed on as it is by the tasks it reaches.
@@ -142,6 +139,9 @@ impl Error {
         self.owned
     }
 
+    /// This error as `bake::main()` reports it. When the error's own message
+    /// is just its task's name, the task is reported as a field and the chain
+    /// starts at its cause.
     pub(crate) fn report(&self) -> Report {
         let (kind, task) = match &self.kind {
             Some((kind, task)) => (Some(*kind), task.clone()),
