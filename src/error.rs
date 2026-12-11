@@ -171,25 +171,49 @@ impl Error {
         }
     }
 
-    /// This error's own message, without its sources.
-    /// What this error says beyond its cause.
-    fn message(&self) -> String {
-        match &self.repr {
-            Repr::Message { message, .. } => message.clone(),
-            Repr::Error(error) => own_message(error.as_ref()),
-        }
-    }
-
-    /// This error's message followed by each cause's own, once each.
+    /// What this error and each of its causes says beyond its own cause, each
+    /// shown once; empty parts are left out, unless all of them are empty.
+    ///
+    /// The chain is read once, from its innermost cause outwards, keeping how
+    /// each part shows with its causes, so a deep chain costs no more than
+    /// its length.
     fn messages(&self) -> Vec<String> {
-        let mut messages = vec![self.message()];
+        let mut links: Vec<&(dyn std::error::Error + 'static)> = vec![self];
         let mut cause = std::error::Error::source(self);
         while let Some(error) = cause {
-            let message = own_message(error);
-            if !message.is_empty() {
-                messages.push(message);
-            }
+            links.push(error);
             cause = error.source();
+        }
+        let mut messages = Vec::new();
+        // How the part after the current one shows, with its causes.
+        let mut shown: Option<String> = None;
+        for link in links.into_iter().rev() {
+            let (text, ours) = match link.downcast_ref::<Self>() {
+                Some(Self {
+                    repr: Repr::Message { message, .. },
+                    ..
+                }) => (message.clone(), true),
+                Some(Self {
+                    repr: Repr::Error(error),
+                    ..
+                }) => (error.to_string(), true),
+                None => (link.to_string(), false),
+            };
+            let own = without_cause(&text, shown.as_deref());
+            // A `bake::Error` shows its own message and its causes; any other
+            // error shows as it does.
+            shown = Some(match (ours, shown) {
+                (false, _) => text,
+                (true, Some(rest)) if !own.is_empty() => format!("{own}: {rest}"),
+                (true, Some(rest)) => rest,
+                (true, None) => own.clone(),
+            });
+            messages.push(own);
+        }
+        messages.reverse();
+        messages.retain(|message| !message.is_empty());
+        if messages.is_empty() {
+            messages.push(String::new());
         }
         messages
     }
@@ -237,25 +261,27 @@ impl std::error::Error for Chain {
     }
 }
 
-/// What `error` says beyond its cause. Many errors show their cause after
-/// their own message, as `io::Error::other` and `anyhow` do, or show only
-/// their cause, as a transparent wrapper does, so that part is left out: each
-/// cause is then shown once, by itself.
-fn own_message(error: &(dyn std::error::Error + 'static)) -> String {
-    if let Some(error) = error.downcast_ref::<Error>() {
-        return error.message();
-    }
-    let message = error.to_string();
-    let Some(cause) = error.source().map(ToString::to_string) else {
-        return message;
+/// `message` without `cause` at its end. Many errors show their cause after
+/// their own message, as `io::Error::other`, `anyhow`, and a message written
+/// as `format!("reading config: {error}")` do, or show only their cause, as a
+/// transparent wrapper does; that part is left out, so each cause is shown
+/// once, by itself. The cause must follow a separator or whitespace, rather
+/// than end a word: `std_outer` does not end with its cause `outer`.
+fn without_cause(message: &str, cause: Option<&str>) -> String {
+    let Some(own) = cause.and_then(|cause| message.strip_suffix(cause)) else {
+        return message.to_owned();
     };
-    if message == cause {
-        return String::new();
+    if own
+        .chars()
+        .next_back()
+        .is_some_and(|character| character.is_alphanumeric() || character == '_')
+    {
+        return message.to_owned();
     }
-    message
-        .strip_suffix(&cause)
-        .and_then(|own| own.strip_suffix(": "))
-        .map_or(message.clone(), str::to_owned)
+    own.trim_end_matches(|character: char| {
+        character.is_whitespace() || matches!(character, ':' | '-' | ',' | ';' | '|' | '=' | '>')
+    })
+    .to_owned()
 }
 
 impl fmt::Display for Error {
@@ -385,6 +411,41 @@ mod tests {
         // A message that ends like its cause, but not at a separator, is kept.
         let named = Error::with_source("std_outer", std::io::Error::other("outer"));
         assert_eq!(named.to_string(), "std_outer: outer");
+    }
+
+    #[test]
+    fn shows_each_cause_once_when_a_message_already_shows_it() {
+        let denied = || std::io::Error::other("permission denied");
+        let error = denied();
+        let reading = Error::with_source(format!("reading config: {error}"), error);
+        assert_eq!(reading.to_string(), "reading config: permission denied");
+        assert_eq!(reading.chain().to_string(), "reading config");
+        let same = Error::with_source("permission denied", denied());
+        assert_eq!(same.to_string(), "permission denied");
+        let named = Error::with_source("build", Error::new("build"));
+        assert_eq!(named.to_string(), "build");
+        // An error that shows only its cause adds nothing, even at the top.
+        assert_eq!(
+            Error::from_error(Forward(denied())).to_string(),
+            "permission denied"
+        );
+        // Other separators are recognised too.
+        #[derive(Debug)]
+        struct Dash(std::io::Error);
+        impl fmt::Display for Dash {
+            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(formatter, "w - {}", self.0)
+            }
+        }
+        impl std::error::Error for Dash {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                Some(&self.0)
+            }
+        }
+        let dash = Error::with_source("t", Dash(denied()));
+        assert_eq!(dash.to_string(), "t: w: permission denied");
+        // An error with no message at all shows as empty.
+        assert_eq!(Error::new("").to_string(), "");
     }
 
     #[test]
