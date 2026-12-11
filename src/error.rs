@@ -175,8 +175,8 @@ impl Error {
     /// shown once; empty parts are left out, unless all of them are empty.
     ///
     /// The chain is read once, from its innermost cause outwards, keeping how
-    /// each part shows with its causes, so a deep chain costs no more than
-    /// its length.
+    /// each part shows with its causes, so a chain of `bake::Error`s costs no
+    /// more than its length.
     fn messages(&self) -> Vec<String> {
         let mut links: Vec<&(dyn std::error::Error + 'static)> = vec![self];
         let mut cause = std::error::Error::source(self);
@@ -199,7 +199,15 @@ impl Error {
                 }) => (error.to_string(), true),
                 None => (link.to_string(), false),
             };
-            let own = without_cause(&text, shown.as_deref());
+            let own = match own_part(&text, shown.as_deref()) {
+                Part::Own(own) => own,
+                // The message already shows its causes, so they are left out.
+                Part::Whole => {
+                    messages.clear();
+                    shown = None;
+                    text.clone()
+                }
+            };
             // A `bake::Error` shows its own message and its causes; any other
             // error shows as it does.
             shown = Some(match (ours, shown) {
@@ -261,27 +269,46 @@ impl std::error::Error for Chain {
     }
 }
 
-/// `message` without `cause` at its end. Many errors show their cause after
-/// their own message, as `io::Error::other`, `anyhow`, and a message written
-/// as `format!("reading config: {error}")` do, or show only their cause, as a
-/// transparent wrapper does; that part is left out, so each cause is shown
-/// once, by itself. The cause must follow a separator or whitespace, rather
-/// than end a word: `std_outer` does not end with its cause `outer`.
-fn without_cause(message: &str, cause: Option<&str>) -> String {
-    let Some(own) = cause.and_then(|cause| message.strip_suffix(cause)) else {
-        return message.to_owned();
+/// What a part of an error chain says beyond its cause.
+enum Part {
+    /// Its own message, shown before its cause.
+    Own(String),
+    /// Its whole message, which already shows its cause in words of its own,
+    /// so the cause is not shown again.
+    Whole,
+}
+
+/// What `message` says beyond `cause`, the rendering of its cause. Many
+/// errors show their cause after their own message and `": "`, as
+/// `io::Error::other`, `anyhow`, and a message written as
+/// `format!("reading config: {error}")` do, show only their cause, as a
+/// transparent wrapper does, or repeat a message that starts their cause; that
+/// part is left out, so each cause is shown once, by itself. A message that
+/// ends with its cause after other punctuation or a space, such as
+/// `request timed out` with the cause `timed out`, is kept whole, with its
+/// cause left out, rather than rewritten. A message that only ends like its
+/// cause, as `std_outer` does with `outer`, is kept with its cause.
+fn own_part(message: &str, cause: Option<&str>) -> Part {
+    let Some(cause) = cause.filter(|cause| !cause.is_empty()) else {
+        return Part::Own(message.to_owned());
     };
-    if own
-        .chars()
-        .next_back()
-        .is_some_and(|character| character.is_alphanumeric() || character == '_')
+    if message == cause
+        || cause
+            .strip_prefix(message)
+            .is_some_and(|rest| rest.starts_with(": "))
     {
-        return message.to_owned();
+        return Part::Own(String::new());
     }
-    own.trim_end_matches(|character: char| {
-        character.is_whitespace() || matches!(character, ':' | '-' | ',' | ';' | '|' | '=' | '>')
-    })
-    .to_owned()
+    let Some(own) = message.strip_suffix(cause) else {
+        return Part::Own(message.to_owned());
+    };
+    if let Some(own) = own.strip_suffix(": ") {
+        return Part::Own(own.to_owned());
+    }
+    match own.chars().next_back() {
+        Some(character) if !character.is_alphanumeric() && character != '_' => Part::Whole,
+        _ => Part::Own(message.to_owned()),
+    }
 }
 
 impl fmt::Display for Error {
@@ -429,7 +456,7 @@ mod tests {
             Error::from_error(Forward(denied())).to_string(),
             "permission denied"
         );
-        // Other separators are recognised too.
+        // A cause shown in other words is shown once, in those words.
         #[derive(Debug)]
         struct Dash(std::io::Error);
         impl fmt::Display for Dash {
@@ -443,7 +470,21 @@ mod tests {
             }
         }
         let dash = Error::with_source("t", Dash(denied()));
-        assert_eq!(dash.to_string(), "t: w: permission denied");
+        assert_eq!(dash.to_string(), "t: w - permission denied");
+        let timed_out = Error::with_source(
+            "request timed out",
+            std::io::Error::from(std::io::ErrorKind::TimedOut),
+        );
+        assert_eq!(timed_out.to_string(), "request timed out");
+        // A message that its cause starts with, as a task's name can be.
+        let task = Error::with_source(
+            "build",
+            Error::with_source("build", std::io::Error::other("x")),
+        );
+        assert_eq!(task.to_string(), "build: x");
+        // An empty cause leaves the message as it is.
+        let empty = Error::with_source("t:", std::io::Error::other(""));
+        assert_eq!(empty.to_string(), "t:");
         // An error with no message at all shows as empty.
         assert_eq!(Error::new("").to_string(), "");
     }

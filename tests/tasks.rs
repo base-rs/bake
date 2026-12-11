@@ -1232,7 +1232,8 @@ fn streams_of_any_error_type_fail_at_their_first_error() {
     // have one source.
     assert_eq!(sources(&read), 2, "{read:?}");
     let boxed = run(&["boxed", "3", "0"]).unwrap_err();
-    assert_eq!(boxed.to_string(), "boxed: boxed: cause");
+    // The task's name starts its error's message, so it is shown once.
+    assert_eq!(boxed.to_string(), "boxed: cause");
     assert_eq!(sources(&boxed), 2, "{boxed:?}");
 }
 
