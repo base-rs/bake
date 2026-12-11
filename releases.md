@@ -1,6 +1,6 @@
 # Releases
 
-## Unreleased
+## v0.25.0
 
 - Say that text output writes a streamed string item as it is, which may span several lines, and that `output:ndjson` is the format with exactly one line per item.
 - Print a structured result that has no text form, including a `bake::Value`, as an outline of `key: value` lines, `- item` lines, and indented nested values instead of pretty JSON, so the default output of tasks that return data is readable. Use `:: output:json` for JSON, as before.
