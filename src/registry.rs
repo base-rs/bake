@@ -117,7 +117,7 @@ impl Registry {
             return Err(Error::new(format!("cannot replace unknown task {name:?}")));
         }
         let task = if name == "output" {
-            task.handles_output()
+            task.output()
         } else {
             task
         };
@@ -199,13 +199,6 @@ impl Registry {
         Ok(Plan::Run(invocations))
     }
 
-    pub fn help(&self, name: Option<&str>) -> Result<String> {
-        match name {
-            Some(name) => Ok(crate::help::task_text(self.task(name)?)),
-            None => Ok(crate::help::list_text(self.tasks.values())),
-        }
-    }
-
     pub(crate) fn task(&self, name: &str) -> Result<&Task> {
         self.tasks.get(name).ok_or_else(|| {
             let names = self.tasks.keys().map(String::as_str);
@@ -239,13 +232,8 @@ impl Registry {
             .collect::<Result<_>>()?;
         let root = root_from_environment(configured_root, current_directory)?;
         // Not a locked handle: a task's other threads may write to stdout too.
-        self.run_with(root, &tokens, Box::new(io::stdout()))
-    }
-
-    /// Run a command line, writing its output to `writer` as it is produced.
-    fn run_with(self, root: PathBuf, tokens: &[String], writer: Box<dyn Write>) -> Result<()> {
-        self.run_arguments_from(root, tokens, Some(writer))?;
-        Ok(())
+        self.run_arguments_from(root, &tokens, Some(Box::new(io::stdout())))
+            .map(drop)
     }
 
     /// Execute a command line without writing directly to stdout. Parsing and
@@ -261,12 +249,6 @@ impl Registry {
         tokens: &[String],
         writer: Option<Box<dyn Write>>,
     ) -> Result<String> {
-        if tokens.first().is_some_and(|token| token == "--json") {
-            return Err(Error::new(
-                "--json has been removed; end the chain with `:: output:json` to write its result as JSON",
-            )
-            .with_kind(Kind::Argument, None));
-        }
         // The `--list` and `TASK --help` shortcuts run the `list` and `help`
         // tasks, so their results are written like any other.
         let listing = ["list".to_owned()];
@@ -285,10 +267,10 @@ impl Registry {
             },
         };
         // The default `output` task writes a result no output task handled.
-        let final_task_handles_output = invocations
+        let ends_with_output_task = invocations
             .last()
             .and_then(|invocation| self.tasks.get(&invocation.name))
-            .is_some_and(Task::produces_output);
+            .is_some_and(Task::is_output);
         let mut context = self.context(root);
         if let Some(writer) = writer {
             context.set_writer(writer);
@@ -296,7 +278,7 @@ impl Registry {
         for invocation in invocations {
             context.invoke(invocation)?;
         }
-        if !final_task_handles_output {
+        if !ends_with_output_task {
             context.invoke(Invocation {
                 name: "output".into(),
                 arguments: Arguments::default(),
@@ -435,7 +417,7 @@ mod tests {
         registry.replace("custom", task("custom", vec![])).unwrap();
         registry.replace("output", task("output", vec![])).unwrap();
 
-        assert!(registry.tasks["output"].produces_output());
+        assert!(registry.tasks["output"].is_output());
         assert_eq!(
             registry
                 .context(PathBuf::from("."))
@@ -571,7 +553,7 @@ mod tests {
         let mut registry = Registry::new();
         registry.register(inspection_task()).unwrap();
 
-        let help = registry.help(Some("inspect")).unwrap();
+        let help = crate::help::task_text(registry.task("inspect").unwrap());
         assert!(help.contains("\n  <name: String>  A person's name.\n"));
         assert!(help.contains("\n  --excited [<bool>]   Add emphasis. [default: false]\n"));
         assert!(
@@ -614,8 +596,8 @@ mod tests {
                 .unwrap(),
             help
         );
-        assert!(Registry::new().help(Some("missing")).is_err());
-        assert!(Registry::new().help(None).unwrap().starts_with("Tasks:\n"));
+        assert!(Registry::new().task("missing").is_err());
+        assert!(crate::help::list_text(Registry::new().tasks()).starts_with("Tasks:\n"));
     }
 
     #[test]
@@ -733,7 +715,7 @@ mod tests {
 
         assert!(
             Registry::new()
-                .run_with(PathBuf::from("."), &[], Box::new(FailingWriter))
+                .run_arguments_from(PathBuf::from("."), &[], Some(Box::new(FailingWriter)))
                 .is_err()
         );
         assert!(FailingWriter.flush().is_ok());

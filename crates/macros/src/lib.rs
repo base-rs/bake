@@ -345,7 +345,7 @@ fn expand(
             })
     };
     let task = if handles_output {
-        quote!(#task.handles_output())
+        quote!(#task.output())
     } else {
         task
     };

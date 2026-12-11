@@ -223,7 +223,7 @@ impl Context {
             .tasks
             .get(&invocation.name)
             .ok_or_else(|| Error::new(format!("unknown task {:?}", invocation.name)))?;
-        let (handler, handles_output) = (task.invoke, task.produces_output());
+        let (handler, is_output) = (task.invoke, task.is_output());
         // Tasks that read a stream, such as the built-in output tasks, receive
         // it unread; other tasks, including a project's own output tasks,
         // receive it read.
@@ -257,7 +257,7 @@ impl Context {
                 .with_kind(Kind::Failure, Some(&invocation.name))
         })?;
         // Output tasks return their input, so its text form still applies.
-        if !handles_output {
+        if !is_output {
             self.previous_text = text;
         }
         // A stream is left unread until a following task needs it; an output
@@ -372,7 +372,7 @@ mod tests {
                 Task::new("relay", "Call streaming.", vec![], relay_task),
                 Task::new("value", "Value.", vec![], value_task),
                 Task::new("write", "Write.", vec![], output_task)
-                    .handles_output()
+                    .output()
                     .reads_stream(),
             ] {
                 registry.register(task).unwrap();

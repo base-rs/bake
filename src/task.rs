@@ -9,7 +9,7 @@ pub struct Task {
     pub(crate) description: String,
     pub(crate) parameters: Vec<Parameter>,
     pub(crate) invoke: fn(&mut Context, &Arguments) -> Result<Value>,
-    pub(crate) handles_output: bool,
+    pub(crate) output: bool,
     pub(crate) reads_stream: bool,
     pub(crate) builtin: bool,
 }
@@ -26,15 +26,18 @@ impl Task {
             description: description.into(),
             parameters,
             invoke,
-            handles_output: false,
+            output: false,
             reads_stream: false,
             builtin: false,
         }
     }
 
-    /// Mark a task as responsible for its own user-facing output.
-    pub fn handles_output(mut self) -> Self {
-        self.handles_output = true;
+    /// Mark a task as an output task, responsible for its own user-facing
+    /// output, as `#[bake::task(output)]` does: a chain that ends with one is
+    /// not written again by the default `output` task, and the text form of
+    /// its input stays the text form of its result.
+    pub fn output(mut self) -> Self {
+        self.output = true;
         self
     }
 
@@ -62,8 +65,9 @@ impl Task {
     pub fn parameters(&self) -> &[Parameter] {
         &self.parameters
     }
-    pub fn produces_output(&self) -> bool {
-        self.handles_output
+    /// Whether this is an output task.
+    pub fn is_output(&self) -> bool {
+        self.output
     }
 }
 
@@ -83,12 +87,12 @@ pub(crate) mod tests {
         assert_eq!(task.name(), "greet");
         assert_eq!(task.description(), "Greet someone.");
         assert_eq!(task.parameters()[0].name(), "name");
-        assert!(!task.produces_output());
+        assert!(!task.is_output());
 
         let mut context = crate::Registry::new().context(".");
         (task.invoke)(&mut context, &Arguments::default()).unwrap();
 
-        let output_task = task.handles_output();
-        assert!(output_task.produces_output());
+        let output_task = task.output();
+        assert!(output_task.is_output());
     }
 }
