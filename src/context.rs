@@ -210,9 +210,8 @@ impl Context {
         self.depth += 1;
         // Diagnostics a task emits show which task, and which calling tasks,
         // they came from.
-        let span = tracing::info_span!("task", name = %invocation.name).entered();
-        let result = handler.invoke(self, &invocation.arguments);
-        drop(span);
+        let span = tracing::info_span!("task", name = %invocation.name);
+        let result = span.in_scope(|| handler.invoke(self, &invocation.arguments));
         self.depth -= 1;
         // A streamed item's error that reached this task stays with the task
         // that produced it.
@@ -230,11 +229,14 @@ impl Context {
         // A stream is left unread until a following task needs it; an output
         // task that wrote it has used it up. An item's error belongs to this
         // task, wherever it is read.
-        if let Content::Stream(items) = outcome.content {
+        // Its items are produced as a following task reads them, and
+        // diagnostics while they are show this task, as its own do.
+        if let Content::Stream(mut items) = outcome.content {
             let name = invocation.name.clone();
-            outcome.content = Content::Stream(Box::new(
-                items.map(move |item| item.map_err(|error| error.produced_by(&name))),
-            ));
+            outcome.content = Content::Stream(Box::new(std::iter::from_fn(move || {
+                let item = span.in_scope(|| items.next())?;
+                Some(item.map_err(|error| error.produced_by(&name)))
+            })));
         }
         Ok(std::mem::replace(&mut self.previous, outcome))
     }
