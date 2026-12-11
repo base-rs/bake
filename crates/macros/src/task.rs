@@ -52,12 +52,16 @@ impl TaskOptions {
 
 /// The generated code's local names. They are hygienic, so a parameter may
 /// take any name, even the function's, and defaults can refer to earlier
-/// parameters by theirs.
+/// parameters by theirs; and they are unlike any name a project would give
+/// an item, which a local binding cannot shadow.
 struct Locals {
     context: Ident,
     arguments: Ident,
     function: Ident,
+    output: Ident,
+    error: Ident,
     name: Ident,
+    resolved: Ident,
     task: Ident,
 }
 
@@ -68,7 +72,10 @@ impl Locals {
             context: local("__bake_context"),
             arguments: local("__bake_arguments"),
             function: local("__bake_function"),
+            output: local("__bake_output"),
+            error: local("__bake_error"),
             name: local("__BAKE_TASK_NAME"),
+            resolved: local("__bake_name"),
             task: local("__bake_task"),
         }
     }
@@ -220,8 +227,11 @@ fn task(
         context,
         arguments,
         function: task_function,
+        output,
+        error,
         name,
         task: generated_task,
+        ..
     } = locals;
     let function_name = &function.sig.ident;
     let documentation = documentation(&function.attrs).join("\n");
@@ -235,19 +245,19 @@ fn task(
             #runtime::__private::task(#name, #documentation, #parameter_list, |#context, #arguments| {
                 let #task_function = #function_name;
                 #(#bindings)*
-                let output = #task_function(#(#call_arguments),*).map_err(|error| {
+                let #output = #task_function(#(#call_arguments),*).map_err(|#error| {
                     #[allow(unused_imports)]
                     use #runtime::__private::{BakeKind as _, MessageKind as _, StdKind as _};
-                    (&&&#runtime::__private::Kind::of(&error)).bake_error_kind().convert(error)
+                    (&&&#runtime::__private::Kind::of(&#error)).bake_error_kind().convert(#error)
                 })?;
                 #[allow(unused_imports)]
                 use #runtime::__private::{
                     DataResult as _, DisplayResult as _, ErrorStreamResult as _, MessageStreamResult as _,
                     OutcomeResult as _, StreamResult as _, ValueResult as _,
                 };
-                (&&&&&&#runtime::__private::ResultOf::of(&output))
+                (&&&&&&#runtime::__private::ResultOf::of(&#output))
                     .bake_result_kind()
-                    .outcome(output)
+                    .outcome(#output)
             })
     };
     if options.output {
@@ -276,7 +286,7 @@ fn descriptor(
     locals: &Locals,
 ) -> TokenStream {
     let runtime = &options.runtime;
-    let name = &locals.name;
+    let Locals { name, resolved, .. } = locals;
     let function_name = &function.sig.ident;
     let bare_name = function_name
         .to_string()
@@ -320,7 +330,7 @@ fn descriptor(
                         #infer_crate_namespace && option_env!("CARGO_BIN_NAME").is_none(),
                     );
                 match ::core::str::from_utf8(STORAGE.as_bytes()) {
-                    Ok(name) => name,
+                    Ok(#resolved) => #resolved,
                     Err(_) => panic!("task name must remain valid UTF-8"),
                 }
             };

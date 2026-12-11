@@ -62,8 +62,9 @@ impl Context {
         }
     }
     /// The previous result's text form: its `Display` output, when the task's
-    /// result type implements `Display` and is not a [`Value`]. The `text`
-    /// output format writes it instead of the data.
+    /// result type implements `Display` and is not a [`Value`], a
+    /// floating-point number, or a stream. The `text` output format writes it
+    /// instead of the data.
     pub fn previous_text(&self) -> Option<&str> {
         self.previous.text.as_deref()
     }
@@ -163,8 +164,8 @@ impl Context {
         }
         // A task called from Rust returns its whole result, even a stream,
         // and an error in it is the called task's failure, for the caller to
-        // report as it would any other; like any failed call, it leaves the
-        // previous result as it was.
+        // report as it would any other; the previous outcome it replaced is
+        // restored.
         let replaced = self.invoke_replacing(invocations.remove(0))?;
         if let Err(error) = self.collect_stream() {
             self.previous = replaced;
@@ -300,7 +301,8 @@ mod tests {
                 .to_string()
                 .contains("bad item")
         );
-        // A failed call leaves the previous result as it was, with its text form.
+        // A stream that fails as the call reads it restores the previous
+        // result, with its text form.
         context.previous = Outcome {
             text: Some("3 packages".to_owned()),
             ..Outcome::value(Value::from(3))

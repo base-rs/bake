@@ -189,9 +189,10 @@ fn output_and_previous_input_options_expand() {
     assert!(output.contains("Input > :: from_context"));
     // Fallible streams of standard errors are the most specific result kind.
     assert!(output.contains("ErrorStreamResult"));
-    // Four references, so that the stream of standard errors is tried first.
+    // Six references, one more than the deepest rule, so that the stream of
+    // standard errors is tried first.
     let compact: String = output.split_whitespace().collect();
-    assert!(compact.contains("(&&&&&&::bake::__private::ResultOf::of(&output))"));
+    assert!(compact.contains("(&&&&&&::bake::__private::ResultOf::of(&__bake_output))"));
     assert!(!output.contains("Parameter :: new"));
     // Whether the task reads a stream is the input type's to say.
     assert!(output.contains("READS_STREAM"));
