@@ -257,6 +257,18 @@ Prepare a release with `cargo bake cargo:release:patch` (or `minor`, `major`, or
 
 See [releases.md](releases.md) for the full release history.
 
+### v0.30.0
+
+**Breaking changes**
+
+- a function given to `Task::new` returns `Ok(value.into())` where it returned `Ok(value)`. Across base-rs, only tests do this: here, and in base-project and bake-test, which will change with their bake 0.30 update. ([#92](https://github.com/base-rs/bake/pull/92))
+
+**Changes**
+
+- Take a function returning a `bake::Outcome`, rather than a `Value`, in `Task::new`, so a task registered by hand can return a stream or a text form as any other can: return `Ok(value.into())` where it returned `Ok(value)`. A task has one kind of function, whether `#[bake::task]` generates it or it is written by hand.
+- Let a `#[bake::task]` function return a `bake::Outcome`, now public, to choose between a value and a stream when it runs: `Outcome::value`, `Outcome::with_text` for a value with a text form, or `Outcome::stream`.
+- Make Outcome public and the one thing a task's function returns, by hand or generated. ([#92](https://github.com/base-rs/bake/pull/92))
+
 ### v0.29.0
 
 - Show the task that produces a stream on the diagnostics it emits while producing its items, which showed the task reading them, such as `output`.
@@ -279,23 +291,6 @@ See [releases.md](releases.md) for the full release history.
 - Name the output flag after the attribute, and remove Registry::help, the --json error, and a running wrapper. ([#84](https://github.com/base-rs/bake/pull/84))
 - Derive the format enums with Choices, and stop accepting output --format raw. ([#83](https://github.com/base-rs/bake/pull/83))
 - Declare built-in tasks once, with the builtin attribute alone. ([#82](https://github.com/base-rs/bake/pull/82))
-
-### v0.27.0
-
-- Return `Option<&Value>` from `Context::previous()`, which is `None` when the previous result was a stream that has already been read, where it was `null`. A task that reads the previous result, called while a stream is being read item by item, now fails with "the previous result was a stream that has already been read" rather than receiving `null`, and a called task whose stream fails while it is read whole leaves the previous result as it was, rather than `null`. Use a `#[bake(input)]` parameter to receive the previous result in a task.
-- Fail a stream at an item that is an `Err` of any error type: one that converts into `Box<dyn std::error::Error + Send + Sync>`, such as `bake::Error`, a `Send + Sync` standard error, a boxed error, `anyhow::Error`, or `String`, keeps its sources, and any other that implements `Display` becomes an error with its message. A stream whose error type was also `Serialize`, such as `String` or `serde_json::Value`, was written as `{"Ok": ...}` and `{"Err": ...}` data. A `Vec` of `Result` items is still data; return an iterator to stream it.
-- Keep the sources of a task's own error when it is a boxed error or `anyhow::Error`, which converted to their message alone. A boxed error that holds a stream item's error is now reported against the task that produced the stream, as a `bake::Error` is.
-- Show each cause of an error once when an error shows its cause after its own message and `": "`, as `io::Error::other` and `anyhow` do, or shows only its cause, as a transparent wrapper does; causes were repeated. Leave out an empty message, so an error that only shows its cause no longer starts with `: `, and do not treat a message as already shown when it would split an ASCII word, so `std_outer` with the cause `outer` shows both.
-- Let a task's `#[bake(input)]` parameter have any type that implements `Deserialize`, such as a plan read back with `input --file plan.json`, and name `bake::Stream` through an alias. A previous result that does not fit the type fails the task before it runs, naming the task. Input parameters were recognised by the names `Value` and `Stream`; references, `impl Trait`, and `_` are still rejected.
-- Give a project's own output task a streamed result read whole, as other tasks receive it; it received `null`.
-- Choose the `input` task's format with the new `bake::InputFormat`, which includes `lines`, so `input --format lines` works; it took an `OutputFormat`, which has no `lines`. `input --format raw`, which worked only because of that, is no longer accepted; use `text`.
-- Mark `OutputFormat` and `InputFormat` `#[non_exhaustive]`, so formats can be added without breaking a `match`, and derive `Hash` for them.
-- Remove `bake::Format`, the former name of `OutputFormat`, which next to `InputFormat` no longer said which format it was.
-- Fail streams at an Err of any error type, not only bake::Error. ([#79](https://github.com/base-rs/bake/pull/79))
-- Hold the previous result as a value or a stream, and return None from previous() while it is a stream. ([#80](https://github.com/base-rs/bake/pull/80))
-- Give stream item errors to their producer without depending on call depth. ([#78](https://github.com/base-rs/bake/pull/78))
-- Choose the input format with an InputFormat that includes lines. ([#77](https://github.com/base-rs/bake/pull/77))
-- Take #\[bake(input)] parameters of any deserializable type through a bake::Input trait. ([#76](https://github.com/base-rs/bake/pull/76))
 
 <!-- bake-readme:releases:end -->
 
