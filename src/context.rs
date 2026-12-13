@@ -199,7 +199,7 @@ impl Context {
             .tasks
             .get(&invocation.name)
             .ok_or_else(|| Error::new(format!("unknown task {:?}", invocation.name)))?;
-        let (handler, is_output) = (task.handler, task.is_output());
+        let (invoke, is_output) = (task.invoke, task.is_output());
         // Tasks that read a stream, such as the built-in output tasks, receive
         // it unread; other tasks, including a project's own output tasks,
         // receive it read.
@@ -210,7 +210,7 @@ impl Context {
         // Diagnostics a task emits show which task, and which calling tasks,
         // they came from.
         let span = tracing::info_span!("task", name = %invocation.name);
-        let result = span.in_scope(|| handler.invoke(self, &invocation.arguments));
+        let result = span.in_scope(|| invoke(self, &invocation.arguments));
         self.depth -= 1;
         // A streamed item's error that reached this task stays with the task
         // that produced it.
@@ -247,12 +247,12 @@ mod tests {
     use crate::registry::Invocation;
     use crate::{Arguments, Task};
 
-    fn value_task(_: &mut Context, _: &Arguments) -> Result<Value> {
-        Ok(Value::Null)
+    fn value_task(_: &mut Context, _: &Arguments) -> Result<Outcome> {
+        Ok(Value::Null.into())
     }
 
-    fn failing_stream() -> Items {
-        Box::new(std::iter::once(Err(Error::new("bad item"))))
+    fn failing_stream() -> impl Iterator<Item = Result<Value>> {
+        std::iter::once(Err(Error::new("bad item")))
     }
 
     fn streaming_task(_: &mut Context, _: &Arguments) -> Result<Outcome> {
@@ -275,12 +275,7 @@ mod tests {
     fn stream_and_writer_errors_are_reported() {
         let mut registry = Registry::new();
         registry
-            .register(Task::generated(
-                "streaming",
-                "Stream.",
-                vec![],
-                streaming_task,
-            ))
+            .register(Task::new("streaming", "Stream.", vec![], streaming_task))
             .unwrap();
         registry
             .register(Task::new("value", "Value.", vec![], value_task))
@@ -304,10 +299,7 @@ mod tests {
         );
         // A stream that fails as the call reads it restores the previous
         // result, with its text form.
-        context.previous = Outcome {
-            text: Some("3 packages".to_owned()),
-            ..Outcome::value(Value::from(3))
-        };
+        context.previous = Outcome::with_text(Value::from(3), "3 packages");
         assert!(context.call("streaming", &[]).is_err());
         assert_eq!(context.previous(), Some(&Value::from(3)));
         assert_eq!(context.previous_text(), Some("3 packages"));
@@ -340,13 +332,16 @@ mod tests {
         );
     }
 
-    fn relay_task(context: &mut Context, _: &Arguments) -> Result<Value> {
-        context.call("streaming", &[])
+    fn relay_task(context: &mut Context, _: &Arguments) -> Result<Outcome> {
+        context.call("streaming", &[]).map(Outcome::from)
     }
 
-    fn output_task(context: &mut Context, _: &Arguments) -> Result<Value> {
+    fn output_task(context: &mut Context, _: &Arguments) -> Result<Outcome> {
         let items = context.take_stream().unwrap();
-        items.collect::<Result<Vec<_>>>().map(Value::Array)
+        items
+            .collect::<Result<Vec<_>>>()
+            .map(Value::Array)
+            .map(Outcome::from)
     }
 
     #[test]
@@ -354,7 +349,7 @@ mod tests {
         let failure = |arguments: &[&str]| {
             let mut registry = Registry::new();
             for task in [
-                Task::generated("streaming", "Stream.", vec![], streaming_task),
+                Task::new("streaming", "Stream.", vec![], streaming_task),
                 Task::new("relay", "Call streaming.", vec![], relay_task),
                 Task::new("value", "Value.", vec![], value_task),
                 Task::new("write", "Write.", vec![], output_task)

@@ -1,5 +1,10 @@
 # Releases
 
+## Unreleased
+
+- Take a function returning a `bake::Outcome`, rather than a `Value`, in `Task::new`, so a task registered by hand can return a stream or a text form as any other can: return `Ok(value.into())` where it returned `Ok(value)`. A task has one kind of function, whether `#[bake::task]` generates it or it is written by hand.
+- Let a `#[bake::task]` function return a `bake::Outcome`, now public, to choose between a value and a stream when it runs: `Outcome::value`, `Outcome::with_text` for a value with a text form, or `Outcome::stream`.
+
 ## v0.29.0
 
 - Show the task that produces a stream on the diagnostics it emits while producing its items, which showed the task reading them, such as `output`.

@@ -19,8 +19,7 @@
 //!    whose error must implement [`Display`], and keeps its message only.
 //! 3. Any other [`Iterator`] is a stream: its items are converted as they are
 //!    read, and output tasks write each one as it arrives, so a large result
-//!    never has to fit in memory. An [`Outcome`], which Bake's input tasks
-//!    return, is passed on as it is.
+//!    never has to fit in memory. An [`Outcome`] is passed on as it is.
 //! 4. Anything else is a value, converted at once.
 //!
 //! Items and values must implement `Serialize`. A result has a text form only
@@ -35,9 +34,16 @@ use std::fmt::Display;
 use std::marker::PhantomData;
 
 /// A task's result, as the following task receives it.
+/// What a task produces: its result as the following task receives it, a
+/// value or a stream, and a value's text form, if it has one.
+///
+/// A `#[bake::task]` function returns its result, and Bake makes its outcome
+/// by the rules above. A task that returns an `Outcome` itself chooses when
+/// it runs, as Bake's input tasks choose a value or a stream by the format
+/// they read; so does a function given to [`Task::new`](crate::Task::new).
 pub struct Outcome {
     pub(crate) content: Content,
-    /// The result's text form, for a task marked `#[bake::task(text)]`.
+    /// The value's text form, which the `text` output format writes instead.
     pub(crate) text: Option<String>,
 }
 
@@ -54,19 +60,47 @@ pub(crate) enum Content {
 
 impl Outcome {
     /// A value without a text form.
-    pub(crate) fn value(value: Value) -> Self {
+    pub fn value(value: Value) -> Self {
         Self {
             content: Content::Value(value),
             text: None,
         }
     }
 
-    /// A stream, left unread until a following task needs it.
-    pub(crate) fn stream(items: Items) -> Self {
+    /// A value with a text form, which the `text` output format writes
+    /// instead of the value.
+    pub fn with_text(value: Value, text: impl Into<String>) -> Self {
         Self {
-            content: Content::Stream(items),
+            text: Some(text.into()),
+            ..Self::value(value)
+        }
+    }
+
+    /// A stream, whose items are read as a following task needs them. An
+    /// `Err` item fails the command where it is read.
+    pub fn stream(items: impl Iterator<Item = Result<Value>> + 'static) -> Self {
+        Self {
+            content: Content::Stream(Box::new(items)),
             text: None,
         }
+    }
+}
+
+impl From<Value> for Outcome {
+    fn from(value: Value) -> Self {
+        Self::value(value)
+    }
+}
+
+impl std::fmt::Debug for Outcome {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut outcome = formatter.debug_struct("Outcome");
+        match &self.content {
+            Content::Value(value) => outcome.field("value", value),
+            Content::Stream(_) => outcome.field("stream", &"unread"),
+            Content::Read => outcome.field("stream", &"read"),
+        };
+        outcome.field("text", &self.text).finish()
     }
 }
 
@@ -139,11 +173,11 @@ impl SourcedStream {
         Item: Serialize,
         E: Into<BoxedError>,
     {
-        Ok(Outcome::stream(Box::new(output.map(|item| {
+        Ok(Outcome::stream(output.map(|item| {
             // A `bake::Error` comes back as it is, keeping the task it belongs to.
             item.map_err(|error| Error::from_boxed(error.into()))
                 .and_then(crate::value)
-        }))))
+        })))
     }
 }
 
@@ -154,10 +188,10 @@ impl MessageStream {
         Item: Serialize,
         E: Display,
     {
-        Ok(Outcome::stream(Box::new(output.map(|item| {
+        Ok(Outcome::stream(output.map(|item| {
             item.map_err(|error| Error::new(error.to_string()))
                 .and_then(crate::value)
-        }))))
+        })))
     }
 }
 
@@ -167,7 +201,7 @@ impl Stream {
         T: Iterator + 'static,
         T::Item: Serialize,
     {
-        Ok(Outcome::stream(Box::new(output.map(crate::value))))
+        Ok(Outcome::stream(output.map(crate::value)))
     }
 }
 
@@ -185,8 +219,8 @@ impl Single {
 
 /// The rules whose results can have a text form: only a value's.
 #[diagnostic::on_unimplemented(
-    message = "a task marked `text` must return a value, not a stream",
-    label = "a stream has no text form"
+    message = "a task marked `text` must return a value, not a stream or an `Outcome`",
+    label = "only a value returned as it is can be given a text form"
 )]
 pub trait TextRule {}
 
@@ -196,10 +230,7 @@ impl TextRule for Single {}
 /// output as its text form.
 pub fn text_outcome<T: Serialize + Display>(_: impl TextRule, output: T) -> Result<Outcome> {
     let text = output.to_string();
-    Ok(Outcome {
-        text: Some(text),
-        ..Outcome::value(crate::value(output)?)
-    })
+    Ok(Outcome::with_text(crate::value(output)?, text))
 }
 
 #[cfg(test)]
@@ -275,6 +306,31 @@ mod tests {
         assert_eq!(outcome!(String::from("text")).unwrap().text, None);
         let passed = outcome!(Outcome::value(Value::from(3)));
         assert_eq!(content(passed), Ok(Value::from(3)));
+    }
+
+    #[test]
+    fn outcomes_describe_their_content() {
+        assert_eq!(
+            format!("{:?}", Outcome::from(Value::from(3))),
+            "Outcome { value: Number(3), text: None }"
+        );
+        assert_eq!(
+            format!("{:?}", Outcome::with_text(Value::Null, "nothing")),
+            r#"Outcome { value: Null, text: Some("nothing") }"#
+        );
+        let stream = Outcome::stream(std::iter::empty());
+        assert_eq!(
+            format!("{stream:?}"),
+            r#"Outcome { stream: "unread", text: None }"#
+        );
+        let read = Outcome {
+            content: Content::Read,
+            text: None,
+        };
+        assert_eq!(
+            format!("{read:?}"),
+            r#"Outcome { stream: "read", text: None }"#
+        );
     }
 
     #[test]

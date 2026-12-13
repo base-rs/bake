@@ -286,7 +286,7 @@ fn task(
         None => quote_spanned!(rule.span()=> #rule.outcome(#result)),
     };
     let mut task = quote! {
-            #runtime::__private::task(#name, #documentation, #parameter_list, |#context, #arguments| {
+            #runtime::Task::new(#name, #documentation, #parameter_list, |#context, #arguments| {
                 let #task_function = #function_name;
                 #(#bindings)*
                 let #output = #task_function(#(#call_arguments),*).map_err(|#error| {
