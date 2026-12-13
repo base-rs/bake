@@ -318,7 +318,7 @@ fn expands_context_parameters_by_convention() {
     .unwrap()
     .to_string();
 
-    assert!(output.contains("__private :: task"));
+    assert!(output.contains("Task :: new"));
     assert!(!output.contains("Parameter :: new"));
 
     let named_context = expand(

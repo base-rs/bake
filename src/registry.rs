@@ -357,11 +357,11 @@ fn validate_task(task: &Task) -> Result<()> {
 mod tests {
     use super::*;
 
-    fn handler(_: &mut Context, _: &Arguments) -> Result<crate::Value> {
-        Ok(crate::Value::Null)
+    fn handler(_: &mut Context, _: &Arguments) -> Result<crate::Outcome> {
+        Ok(crate::Value::Null.into())
     }
 
-    fn failing_handler(_: &mut Context, _: &Arguments) -> Result<crate::Value> {
+    fn failing_handler(_: &mut Context, _: &Arguments) -> Result<crate::Outcome> {
         Err(Error::new("output failure"))
     }
 

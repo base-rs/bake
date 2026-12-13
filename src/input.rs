@@ -5,7 +5,6 @@
 //! file, for the tasks after them: the counterparts of the output tasks.
 
 use crate::outcome::Outcome;
-use crate::stream::Items;
 use crate::{Context, Error, InputFormat, Result, Value};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
@@ -91,12 +90,12 @@ fn parse(source: String, mut reader: Box<dyn BufRead>, format: InputFormat) -> R
                 .map_err(|error| Error::new(format!("{source}: {error}")))?;
             Outcome::value(Value::String(text))
         }
-        InputFormat::Lines => Outcome::stream(Box::new(reader.lines().enumerate().map(
-            move |(index, line)| {
+        InputFormat::Lines => {
+            Outcome::stream(reader.lines().enumerate().map(move |(index, line)| {
                 line.map(Value::String)
                     .map_err(|error| Error::new(format!("{source}:{}: {error}", index + 1)))
-            },
-        ))),
+            }))
+        }
         InputFormat::Json => Outcome::value(
             serde_json::from_reader(reader)
                 .map_err(|error| Error::new(format!("{source}: {error}")))?,
@@ -107,8 +106,8 @@ fn parse(source: String, mut reader: Box<dyn BufRead>, format: InputFormat) -> R
 
 /// Each nonblank line as a JSON value, read as the stream is; an unreadable or
 /// invalid line ends the stream with an error naming its line.
-fn json_lines(source: String, reader: Box<dyn BufRead>) -> Items {
-    Box::new(reader.lines().enumerate().filter_map(move |(index, line)| {
+fn json_lines(source: String, reader: Box<dyn BufRead>) -> impl Iterator<Item = Result<Value>> {
+    reader.lines().enumerate().filter_map(move |(index, line)| {
         let number = index + 1;
         let parsed = line
             .map_err(|error| Error::new(format!("{source}:{number}: {error}")))
@@ -121,7 +120,7 @@ fn json_lines(source: String, reader: Box<dyn BufRead>) -> Items {
                     .map_err(|error| Error::new(format!("{source}:{number}: {error}")))
             });
         parsed.transpose()
-    }))
+    })
 }
 
 pub(crate) fn builtins() -> Vec<crate::Task> {

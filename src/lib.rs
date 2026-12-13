@@ -35,7 +35,7 @@ pub mod __private {
     pub use crate::choices::{ChoicesOf, HasChoices, NoChoices, with_choices};
     pub use crate::input_parameter::Input;
     pub use crate::outcome::{
-        MessageStreamResult, Outcome, OutcomeResult, ResultOf, SourcedStreamResult, StreamResult,
+        MessageStreamResult, OutcomeResult, ResultOf, SourcedStreamResult, StreamResult,
         ValueResult, text_outcome,
     };
     pub use crate::registry::{TASK_REGISTRATIONS, TaskRegistration};
@@ -47,16 +47,6 @@ pub mod __private {
     pub fn builtin(task: crate::Task) -> crate::Task {
         task.builtin()
     }
-
-    /// A task whose generated adapter returns its outcome.
-    pub fn task(
-        name: &str,
-        description: &str,
-        parameters: Vec<crate::Parameter>,
-        invoke: fn(&mut crate::Context, &crate::Arguments) -> crate::Result<Outcome>,
-    ) -> crate::Task {
-        crate::Task::generated(name, description, parameters, invoke)
-    }
     pub use linkme;
 }
 
@@ -67,6 +57,7 @@ pub use context::Context;
 pub use error::{Error, Result};
 pub use input_format::InputFormat;
 pub use options::Options;
+pub use outcome::Outcome;
 pub use output_format::OutputFormat;
 pub use parameter::Parameter;
 pub use process::main;

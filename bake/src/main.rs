@@ -80,7 +80,7 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bake::{Arguments, Parameter, Registry, Task};
+    use bake::{Arguments, Outcome, Parameter, Registry, Task};
 
     #[test]
     fn discovers_project_and_dependency_tasks_automatically() {
@@ -96,12 +96,12 @@ mod tests {
         assert!(names.contains(&"null"));
     }
 
-    fn no_op(_: &mut Context, _: &Arguments) -> Result<Value> {
-        Ok(Value::Null)
+    fn no_op(_: &mut Context, _: &Arguments) -> Result<Outcome> {
+        Ok(Value::Null.into())
     }
 
-    fn notes(_: &mut Context, arguments: &Arguments) -> Result<Value> {
-        Ok(Value::String(arguments.required::<String>("version")?))
+    fn notes(_: &mut Context, arguments: &Arguments) -> Result<Outcome> {
+        Ok(Value::String(arguments.required::<String>("version")?).into())
     }
 
     #[test]

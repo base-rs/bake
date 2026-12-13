@@ -483,6 +483,17 @@ fn summary(#[bake(default = 3)] packages: usize) -> Result<Summary> {
     Ok(Summary { packages })
 }
 
+/// Return two numbers, as a stream or as a value with a text form, as asked.
+#[bake::task]
+fn chosen(#[bake(default = false)] stream: bool) -> Result<bake::Outcome> {
+    let numbers = [1, 2].map(Value::from);
+    Ok(if stream {
+        bake::Outcome::stream(numbers.into_iter().map(Ok))
+    } else {
+        bake::Outcome::with_text(Value::from(numbers.to_vec()), "two numbers")
+    })
+}
+
 /// Return a summary, as data only.
 #[bake::task]
 fn summary_only_data() -> Result<Summary> {
@@ -524,6 +535,7 @@ fn registry() -> Registry {
         measure_task(),
         summary_task(),
         summary_only_data_task(),
+        chosen_task(),
         build_task(),
         rows_task(),
         mixed_task(),
@@ -1452,7 +1464,7 @@ fn namespaces_and_collisions_are_explicit() {
 
 #[test]
 fn descriptor_validation() {
-    let handler = |_: &mut Context, _: &bake::Arguments| Ok(Value::Null);
+    let handler = |_: &mut Context, _: &bake::Arguments| Ok(Value::Null.into());
     for name in ["", ":bad", "bad::name", "bad name", "--json"] {
         // Reserved launcher-style names must not be registerable as tasks.
         assert!(
@@ -1768,6 +1780,14 @@ fn output_shorthands_select_their_format() {
     for name in ["output:text", "output:json", "output:ndjson"] {
         assert!(listing.contains(name), "{name} missing from:\n{listing}");
     }
+}
+
+#[test]
+fn tasks_returning_an_outcome_choose_a_value_or_a_stream_as_they_run() {
+    assert_eq!(run(&["chosen"]).unwrap(), "two numbers\n");
+    assert_eq!(data(&["chosen"]), serde_json::json!([1, 2]));
+    assert_eq!(run(&["chosen", "--stream"]).unwrap(), "1\n2\n");
+    assert_eq!(data(&["chosen", "--stream"]), serde_json::json!([1, 2]));
 }
 
 #[test]

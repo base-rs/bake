@@ -104,6 +104,7 @@ Task functions return `Result<T, E>`, for which `bake::Result<T>` is an alias. T
 
 - An iterator of `Result` items is a fallible stream: each `Ok` value is an item, and an `Err` fails the command when it is read.
 - Any other iterator is a stream, read item by item.
+- A `bake::Outcome` is passed on as it is, so a task can choose when it runs: `Outcome::value(value)`, `Outcome::with_text(value, text)` for a value with a text form, or `Outcome::stream(items)` for a stream of `bake::Result<Value>` items.
 - Anything else is a value.
 
 Items and values must implement `serde::Serialize`. An error, a task's own or a stream item's, keeps its sources when it converts into `Box<dyn std::error::Error + Send + Sync>`, as `bake::Error`, any `Send + Sync` standard error, a boxed error, `anyhow::Error`, and `String` do: a failed task reports its name, the error, and each cause (`notes: releases.md: No such file or directory (os error 2)`), and `source()` returns the task's error for callers that inspect it. Any other error must implement `Display`, and keeps its message only. A result that is none of these, such as a type without `Serialize`, is a compile error at the task's return type. `Error::with_source(message, error)` adds context to an error without losing it.
@@ -166,6 +167,8 @@ Each invocation receives the same `Context`. It provides:
 - `call("task:name", &["--argument", "value"])` — invoke one task by its full registered name.
 - `call_if_registered("task:name", &[...])` — invoke an optional task, returning `None` if it is not registered.
 - `command("cargo")` — a `std::process::Command` configured to run in the project root.
+
+A task can also be registered without the attribute, such as a test's stand-in for another task: `registry.register(Task::new(name, description, parameters, invoke))`, where `invoke` is a `fn(&mut Context, &Arguments) -> bake::Result<Outcome>` that reads its arguments with `Arguments::required` and its kin and returns, for example, `Ok(value.into())`.
 
 Hooks are ordinary calls around an operation. For example, this repository's `release:prepare` task calls `build:check`, then `releases:notes`. Direct Rust function calls are also available when registry dispatch is unnecessary; they do not automatically update `previous()`.
 
