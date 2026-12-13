@@ -1,9 +1,16 @@
 # Releases
 
-## Unreleased
+## v0.30.0
+
+**Breaking changes**
+
+- a function given to `Task::new` returns `Ok(value.into())` where it returned `Ok(value)`. Across base-rs, only tests do this: here, and in base-project and bake-test, which will change with their bake 0.30 update. ([#92](https://github.com/base-rs/bake/pull/92))
+
+**Changes**
 
 - Take a function returning a `bake::Outcome`, rather than a `Value`, in `Task::new`, so a task registered by hand can return a stream or a text form as any other can: return `Ok(value.into())` where it returned `Ok(value)`. A task has one kind of function, whether `#[bake::task]` generates it or it is written by hand.
 - Let a `#[bake::task]` function return a `bake::Outcome`, now public, to choose between a value and a stream when it runs: `Outcome::value`, `Outcome::with_text` for a value with a text form, or `Outcome::stream`.
+- Make Outcome public and the one thing a task's function returns, by hand or generated. ([#92](https://github.com/base-rs/bake/pull/92))
 
 ## v0.29.0
 
