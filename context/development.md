@@ -73,7 +73,7 @@ cargo bake --locked releases:notes Unreleased
 
 The private task binary links `bake-test`, which registers `test` and `test:external`. Selected downstream Bake projects are listed in the root `Cargo.toml` under `[workspace.metadata.bake.test.external]`. The external task checks those projects against the local workspace crates and keeps their checkouts under the ignored `external/` directory. The External Tests workflow runs the same task on pushes and pull requests.
 
-The Test workflow runs `cargo bake --locked test` on macOS and the coverage task on Ubuntu. Windows skips `cargo bake --locked test` because the task binary is part of this workspace and Windows cannot replace its executable while it is running; the Windows coverage job runs the tests. The Ubuntu job also runs formatting and Clippy. Coverage runs workspace and documentation tests, invokes the optional `test:before` hook, and requires 100% line coverage. The External Tests workflow is separate because this workspace lists selected downstream projects in `[workspace.metadata.bake.test.external]`.
+The Test workflow runs on Ubuntu: one job runs `cargo bake --locked test` and exercises task discovery and invocation, and the coverage job runs formatting, Clippy, and the coverage task. Coverage runs workspace and documentation tests, invokes the optional `test:before` hook, and requires complete source-region coverage. The External Tests workflow is separate because this workspace lists selected downstream projects in `[workspace.metadata.bake.test.external]`.
 
 Follow the current session's instructions about adding or running tests. Use --offline with a populated Cargo cache when network access is unavailable.
 

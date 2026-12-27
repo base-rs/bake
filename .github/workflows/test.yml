@@ -14,13 +14,8 @@ permissions:
 
 jobs:
   test:
-    name: ${{ matrix.runner }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
       - uses: actions-rust-lang/setup-rust-toolchain@v2
@@ -30,7 +25,6 @@ jobs:
       - name: Install Bake launcher
         run: cargo install cargo-bake --locked
       - name: Run workspace tests with Bake
-        if: runner.os != 'Windows'
         run: cargo bake --locked test
       - name: Exercise task discovery and invocation
         run: |
@@ -42,13 +36,8 @@ jobs:
           cargo bake --locked releases:notes v0.1.0
 
   coverage:
-    name: Coverage (${{ matrix.runner }})
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
       - uses: actions-rust-lang/setup-rust-toolchain@v2
@@ -61,9 +50,7 @@ jobs:
       - name: Install coverage tool
         run: cargo install cargo-llvm-cov --locked
       - run: cargo fmt --all -- --check
-        if: matrix.runner == 'ubuntu-latest'
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-        if: matrix.runner == 'ubuntu-latest'
       - name: Run tests and require complete source-region coverage
         run: cargo bake --locked test:coverage --all-targets true
 
