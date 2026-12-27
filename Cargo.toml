@@ -21,9 +21,6 @@ linkme = "0.3"
 [workspace.metadata.bake]
 manifest = "bake/Cargo.toml"
 
-[workspace.metadata.bake.release]
-reviewers = ["base-rs/maintainers"]
-
 [[workspace.metadata.bake.test.external]]
 repository = "https://github.com/base-rs/bake-agent-context"
 branch = "main"
