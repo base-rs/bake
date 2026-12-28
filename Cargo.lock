@@ -136,11 +136,13 @@ dependencies = [
 
 [[package]]
 name = "bake-test"
-version = "0.3.12"
+version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5d2802150f6ba9de1308c21d02333dabde8c90b84c259dc3002b9c885ec32891"
+checksum = "a9d906304fff94069d48bb6e644e1d2a2d2c7ed0b8b6fc2af638a1a7ed1314b1"
 dependencies = [
  "bake",
+ "rustc-demangle",
+ "serde",
  "serde_json",
  "toml_edit",
 ]
@@ -175,9 +177,9 @@ dependencies = [
 
 [[package]]
 name = "base-project"
-version = "0.1.19"
+version = "0.1.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5794b640186f212745f7d214d4b95aaba43a7ee667dbf294f90d04eb6e09465c"
+checksum = "732a80d96bb18a229b2b75c10cc9eeab233b9bd07203c090230f0ee253ae8088"
 dependencies = [
  "bake",
  "bake-agent-context",
@@ -260,7 +262,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -639,6 +641,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustc-demangle"
+version = "0.1.28"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb"
+
+[[package]]
 name = "rustix"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -648,7 +656,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -811,7 +819,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
