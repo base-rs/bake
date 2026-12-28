@@ -257,6 +257,11 @@ Prepare a release with `cargo bake cargo:release:patch` (or `minor`, `major`, or
 
 See [releases.md](releases.md) for the full release history.
 
+### v0.30.1
+
+- Run CI only on Linux, since nothing in Bake runs only on Windows now that the launcher lives in cargo-bake. ([#96](https://github.com/base-rs/bake/pull/96))
+- Publish each release when its pull request merges, using Bake Cargo 0.15.0. ([#94](https://github.com/base-rs/bake/pull/94))
+
 ### v0.30.0
 
 **Breaking changes**
@@ -277,20 +282,6 @@ See [releases.md](releases.md) for the full release history.
 - Report a result or error that cannot be a task's, such as a result without `Serialize`, at the task's return type, and a `text` task's result that is a stream or lacks `Display` at `text`, naming what is wrong, rather than at the attribute.
 - Give a result a text form only when its task is marked text, and choose the rest by the result's type alone. ([#89](https://github.com/base-rs/bake/pull/89))
 - Show the task that produces a stream on the diagnostics it emits while producing its items. ([#90](https://github.com/base-rs/bake/pull/90))
-
-### v0.28.0
-
-- Stop accepting `output --format raw`, the former name of `text`; use `text`. `OutputFormat` and `InputFormat` now come from `#[derive(bake::Choices)]`, so an unknown format reports `unknown value "..."; use ...`, as for other choices.
-- Rename `Task::handles_output()` to `Task::output()` and `Task::produces_output()` to `Task::is_output()`, after `#[bake::task(output)]`.
-- Remove `Registry::help()`, which duplicated the `help` and `list` tasks: run `help TASK` or `list` instead, as `cargo bake TASK --help` and `cargo bake --list` do.
-- Remove the error that a leading `--json` gave since 0.24; it is now an unknown task like any other.
-- When a task called with `Context::call` returns a stream that fails as the call reads it, restore the previous result's text form along with the result, instead of leaving the called task's.
-- Return a task's outcome from its adapter instead of recording its text form and stream in the context. ([#86](https://github.com/base-rs/bake/pull/86))
-- Write arrays whole through the stream writer, so each output format has one implementation. ([#87](https://github.com/base-rs/bake/pull/87))
-- Split the macro crate into modules, and break up the task expansion. ([#85](https://github.com/base-rs/bake/pull/85))
-- Name the output flag after the attribute, and remove Registry::help, the --json error, and a running wrapper. ([#84](https://github.com/base-rs/bake/pull/84))
-- Derive the format enums with Choices, and stop accepting output --format raw. ([#83](https://github.com/base-rs/bake/pull/83))
-- Declare built-in tasks once, with the builtin attribute alone. ([#82](https://github.com/base-rs/bake/pull/82))
 
 <!-- bake-readme:releases:end -->
 
