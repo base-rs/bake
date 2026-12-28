@@ -1,5 +1,10 @@
 # Releases
 
+## v0.30.1
+
+- Run CI only on Linux, since nothing in Bake runs only on Windows now that the launcher lives in cargo-bake. ([#96](https://github.com/base-rs/bake/pull/96))
+- Publish each release when its pull request merges, using Bake Cargo 0.15.0. ([#94](https://github.com/base-rs/bake/pull/94))
+
 ## v0.30.0
 
 **Breaking changes**
